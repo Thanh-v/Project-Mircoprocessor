@@ -1,0 +1,56 @@
+{
+  "S1_on_dinh": {
+    "mo_ta": "Kenh tot on dinh, QBER 1 %",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "e5547f793807331e5ddfd08db33570c5ff9af27fefc5ee3d68f20246f1578971"
+  },
+  "S2_quanh_2": {
+    "mo_ta": "Dao dong quanh 2 % (MODE_0|1)",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "de0f56c37b7925ef04aa83bc3d23be9c60c313627d3b500e1ca593516537231a"
+  },
+  "S3_quanh_5": {
+    "mo_ta": "Dao dong quanh 5 % (MODE_1|2)",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "f172d6cafdb81b2a78614be61d1e09abe1c0703e409d7630a3ae4d76bab48b91"
+  },
+  "S4_quanh_8": {
+    "mo_ta": "Dao dong quanh 8 % (MODE_2|3)",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "ae91816ad56e6c5e7020f7a34ee386dcc01258cd835192bd5d31a8d54cb8927f"
+  },
+  "S5_quanh_11": {
+    "mo_ta": "Dao dong quanh 11 % (MODE_3|4)",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "9cc96a127b3570605e758e3bbbdfced3eae160ba31945983961bb09617d16290"
+  },
+  "S6_xau_roi_hoi": {
+    "mo_ta": "Xau dan 1 -> 13 % roi hoi phuc",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "b5e618b4bd4506683ee5a88cce55b10479e44f6b8eccac2091a9d067f6baa1b7"
+  },
+  "S7_dot_bien": {
+    "mo_ta": "Buoc nhay 1 -> 6 -> 12 -> 3 %",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "9817ec827ecdc88b2b5e27ecb5b83ed28995a65839d27a0da4ae1881f9ea30d8"
+  },
+  "S8_nhieu_manh": {
+    "mo_ta": "Nhieu loan vua (SI ~ 0.9), QBER 3.5 %",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "6a624bfa6646597fbb19f6df984d389d4f090cb22c0e3c23a6fc63eeb7fa117c"
+  },
+  "S9_mat_tin_hieu": {
+    "mo_ta": "Mat tin hieu 150 ms giua chung",
+    "so_mau": 3000,
+    "seed": 2026,
+    "sha256": "ec3a1686f124702d8746a79b88ed1ddec6d9d85cf27fa4ad974a7d8b491fa6b7"
+  }
+}
