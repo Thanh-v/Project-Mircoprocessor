@@ -1,7 +1,7 @@
 /* qkd_core.c - Loi quyet dinh: luong tu hoa + tra LUT + dem xac nhan 2 chieu.
  * Toan so nguyen, khong cap phat dong, thoi gian thuc thi co dinh O(1). */
 #include "qkd_core.h"
-#include "lut5.h"
+#include "lut3.h"
 
 uint8_t qkd_quantize(uint16_t qber_x100)
 {
@@ -47,7 +47,7 @@ uint8_t qkd_core_step(qkd_core_t *c, uint8_t q)
     if (cand > c->mode) {                      /* kenh xau di */
         c->cnt_better = 0;
         if (cand == QKD_MODE_ABORT || ++c->cnt_worse >= QKD_K_WORSE) {
-            c->cnt_worse = 0;                  /* QBER >= 11 %: MODE_4 ngay, khong cho */
+            c->cnt_worse = 0;                  /* QBER >= 11 %: MODE_2 do ngay, khong cho */
             return set_mode(c, cand);
         }
         return 0;

@@ -1,19 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-QKD-3 · Bo dieu khien 5 che do (LUT[5][256]) voi hysteresis bat doi xung.
+QKD-3 · Bo dieu khien 3 che do (LUT[3][256]) voi hysteresis bat doi xung.
+MODE_0 Xanh (QBER < 5 %) | MODE_1 Vang (5-11 %) | MODE_2 Do (>= 11 %, ngat kenh)
 
 KHOI 0  Tham so chung (doi o day neu nhom chot gia tri khac)
 KHOI 1  Mo hinh kenh: Gamma-Gamma -> xac suat phat hien -> QBER do duoc
 KHOI 2  Luong tu hoa QBER -> q_idx (0..255), giong het cong thuc C
-KHOI 3  Quy tac chuyen che do -> sinh LUT[5][256] va lut5.h
+KHOI 3  Quy tac chuyen che do -> sinh LUT[3][256] va lut3.h
 KHOI 4  Hai bo dieu khien: nguong don va LUT hysteresis (+ dem xac nhan K)
 KHOI 5  Thuoc do: so lan chuyen, chuyen khong can thiet, sai che do, do tre
-KHOI 6  Kich ban kiem thu S1..S9
+KHOI 6  Kich ban kiem thu S1..S7
 KHOI 7  Chon so chu ky xac nhan K_XAU, K_TOT (lop tre thoi gian)
 KHOI 8  Danh gia, ghi bang, ve bieu do, ghi file kich ban .bin va golden
 
-Chay:  python qkd5_sim.py           (tat ca, khoang 5 phut)
-       python qkd5_sim.py --nhanh   (bo qua quet K, dung K_XAU, K_TOT da chot)
+Chay:  python qkd3_sim.py           (tat ca, khoang 1 phut)
+       python qkd3_sim.py --nhanh   (bo qua quet K, dung K_XAU, K_TOT da chot)
 """
 import json, sys, hashlib, struct
 from pathlib import Path
@@ -40,15 +41,15 @@ N_MAU = 3000                # do dai moi kich ban (30 s)
 SO_SEED = 20                # so lan lap Monte Carlo khi danh gia
 SEED = 2026
 
-QBER_DANH_DINH = [2.0, 5.0, 8.0, 11.0]  # ranh gioi MODE_k | MODE_k+1 (%)
+QBER_DANH_DINH = [5.0, 11.0]  # ranh gioi MODE_k | MODE_k+1 (%)
+NMODE = len(QBER_DANH_DINH) + 1
 QMAX_X100 = 1500            # 15 % -> q_idx 255
-TEN_MODE = ["MODE_0 High speed", "MODE_1 Standard", "MODE_2 Robust",
-            "MODE_3 Critical", "MODE_4 Abort"]
-KHOI_DONG = 100             # bo 100 chu ky dau (1 s) khi dem: khoi dong tu MODE_4
+TEN_MODE = ["MODE_0 Xanh (toc do cao)", "MODE_1 Vang (ben vung)", "MODE_2 Do (ngat kenh)"]
+KHOI_DONG = 100             # bo 100 chu ky dau (1 s) khi dem: khoi dong tu MODE_2
 TY_LE_VUNG_TRE = 0.2        # do rong vung tre = 20 % do rong dai cua che do ben duoi
 MUC_TIEU_GIAM = 0.65        # moi kich ban phai giam >= 65 % (du 15 diem so voi yeu cau 50 %)
 NGUY_HIEM_MAX = 1.0         # thoi gian chay nhanh hon kenh cho phep <= 1 %
-K_XAU = 2                   # so chu ky xac nhan khi XAU DI (tru MODE_4: luon ngay)
+K_XAU = 2                   # so chu ky xac nhan khi XAU DI (tru MODE_2 do: luon ngay)
 K_TOT = 5                   # so chu ky xac nhan khi TOT LEN (moi lan 1 bac)
 
 # ======================= KHOI 1: KENH -> QBER =======================
@@ -106,7 +107,7 @@ def luong_tu(qx100):
 def idx_cua(qber_pt):
     return int(luong_tu(sang_x100(qber_pt)))
 
-T_UP = [idx_cua(v) for v in QBER_DANH_DINH]       # [34, 85, 136, 187]
+T_UP = [idx_cua(v) for v in QBER_DANH_DINH]       # [85, 187]
 
 # ======================= KHOI 3: QUY TAC -> LUT =======================
 def che_do_ke_tiep(m, q, t_up, t_dn):
@@ -125,24 +126,24 @@ def che_do_ke_tiep(m, q, t_up, t_dn):
 
 def tao_lut(t_up, t_dn):
     return np.array([[che_do_ke_tiep(m, q, t_up, t_dn) for q in range(256)]
-                     for m in range(5)], dtype=np.uint8)
+                     for m in range(NMODE)], dtype=np.uint8)
 
 def ghi_lut_h(lut, t_up, t_dn, duong_dan):
     dong = []
-    dong.append("/* lut5.h - SINH TU DONG boi qkd5_sim.py, KHONG SUA TAY */")
-    dong.append("#ifndef LUT5_H\n#define LUT5_H\n#include <stdint.h>\n")
-    dong.append("#define QKD_NMODE 5\n#define QKD_NBIN 256")
+    dong.append("/* lut3.h - SINH TU DONG boi qkd3_sim.py, KHONG SUA TAY */")
+    dong.append("#ifndef LUT3_H\n#define LUT3_H\n#include <stdint.h>\n")
+    dong.append("#define QKD_NMODE %d\n#define QKD_NBIN 256" % NMODE)
     dong.append("#define QKD_QMAX_X100 %d   /* 15.00 %% -> bin 255 */" % QMAX_X100)
-    dong.append("#define QKD_K_WORSE  %d   /* chu ky xac nhan khi xau di (MODE_4: ngay) */" % K_XAU)
+    dong.append("#define QKD_K_WORSE  %d   /* chu ky xac nhan khi xau di (MODE do: ngay) */" % K_XAU)
     dong.append("#define QKD_K_BETTER %d   /* chu ky xac nhan khi tot len (1 bac/lan) */" % K_TOT)
-    for k in range(4):
+    for k in range(len(t_up)):
         dong.append("/* ranh gioi %d|%d: T_up = %3d (%.2f %%), T_dn = %3d (%.2f %%) */"
                     % (k, k + 1, t_up[k], t_up[k] * 15 / 255, t_dn[k], t_dn[k] * 15 / 255))
-    dong.append("static const uint8_t QKD_T_UP[4] = {%s};" % ", ".join(map(str, t_up)))
-    dong.append("static const uint8_t QKD_T_DN[4] = {%s};" % ", ".join(map(str, t_dn)))
+    dong.append("static const uint8_t QKD_T_UP[%d] = {%s};" % (len(t_up), ", ".join(map(str, t_up))))
+    dong.append("static const uint8_t QKD_T_DN[%d] = {%s};" % (len(t_dn), ", ".join(map(str, t_dn))))
     dong.append("/* Hysteresis_LUT[che do hien tai][q_idx] -> che do ke tiep */")
     dong.append("static const uint8_t Hysteresis_LUT[QKD_NMODE][QKD_NBIN] = {")
-    for m in range(5):
+    for m in range(NMODE):
         dong.append("  { /* MODE_%d */" % m)
         for i in range(0, 256, 32):
             dong.append("    " + ",".join(str(v) for v in lut[m, i:i + 32]) + ",")
@@ -157,11 +158,11 @@ def ghi_lut_h(lut, t_up, t_dn, duong_dan):
     Path(duong_dan).write_text("\n".join(dong) + "\n", encoding="utf-8")
 
 # ======================= KHOI 4: HAI BO DIEU KHIEN =======================
-def chay_lut(q_idx, lut, k_tot=None, k_xau=None, m0=4):
+def chay_lut(q_idx, lut, k_tot=None, k_xau=None, m0=NMODE - 1):
     """GIONG HET qkd_core.c.
     Lop 1 (tre bien do): ung vien uv = LUT[m][q].
     Lop 2 (tre thoi gian, bat doi xung):
-      uv xau hon m : chap nhan khi lap lai K_XAU chu ky lien tiep; uv = MODE_4 thi ngay
+      uv xau hon m : chap nhan khi lap lai K_XAU chu ky lien tiep; uv = MODE do thi ngay
       uv tot hon m : chap nhan khi lap lai K_TOT chu ky lien tiep (LUT chi cho len 1 bac)
       uv = m       : xoa ca hai bo dem"""
     k_tot = K_TOT if k_tot is None else k_tot
@@ -173,7 +174,7 @@ def chay_lut(q_idx, lut, k_tot=None, k_xau=None, m0=4):
         if uv > m:
             d_tot = 0
             d_xau += 1
-            if uv == 4 or d_xau >= k_xau:
+            if uv == NMODE - 1 or d_xau >= k_xau:
                 m, d_xau = uv, 0
         elif uv < m:
             d_xau = 0
@@ -221,30 +222,26 @@ def ho_so(ten, n=N_MAU):
     """Tra ve (QBER trung binh theo thoi gian %, tham so nhieu, mo ta)."""
     t = np.arange(n)
     if ten == "S1_on_dinh":
-        return np.full(n, 1.0), NHIEU_YEU, "Kenh tot on dinh, QBER 1 %"
-    if ten == "S2_quanh_2":
-        return np.full(n, 2.0), NHIEU_YEU, "Dao dong quanh 2 % (MODE_0|1)"
-    if ten == "S3_quanh_5":
-        return np.full(n, 5.0), NHIEU_YEU, "Dao dong quanh 5 % (MODE_1|2)"
-    if ten == "S4_quanh_8":
-        return np.full(n, 8.0), NHIEU_YEU, "Dao dong quanh 8 % (MODE_2|3)"
-    if ten == "S5_quanh_11":
-        return np.full(n, 11.0), NHIEU_YEU, "Dao dong quanh 11 % (MODE_3|4)"
-    if ten == "S6_xau_roi_hoi":
+        return np.full(n, 1.0), NHIEU_YEU, "Kenh tot on dinh, QBER 1 % (xanh)"
+    if ten == "S2_quanh_5":
+        return np.full(n, 5.0), NHIEU_YEU, "Dao dong quanh 5 % (xanh|vang)"
+    if ten == "S3_quanh_11":
+        return np.full(n, 11.0), NHIEU_YEU, "Dao dong quanh 11 % (vang|do)"
+    if ten == "S4_xau_roi_hoi":
         q = np.interp(t, [0, n * .1, n * .5, n * .9, n], [1, 1, 13, 1, 1])
         return q, NHIEU_YEU, "Xau dan 1 -> 13 % roi hoi phuc"
-    if ten == "S7_dot_bien":
-        q = np.select([t < n * .25, t < n * .5, t < n * .75], [1.0, 6.0, 12.0], 3.0)
-        return q, NHIEU_YEU, "Buoc nhay 1 -> 6 -> 12 -> 3 %"
-    if ten == "S8_nhieu_manh":
+    if ten == "S5_dot_bien":
+        q = np.select([t < n * .25, t < n * .5, t < n * .75], [1.0, 8.0, 13.0], 3.0)
+        return q, NHIEU_YEU, "Buoc nhay 1 -> 8 -> 13 -> 3 %"
+    if ten == "S6_nhieu_manh":
         return np.full(n, 3.5), NHIEU_VUA, "Nhieu loan vua (SI ~ 0.9), QBER 3.5 %"
-    if ten == "S9_mat_tin_hieu":
+    if ten == "S7_mat_tin_hieu":
         q = np.where((t >= n * .4) & (t < n * .45), 50.0, 3.0)
         return q, NHIEU_YEU, "Mat tin hieu 150 ms giua chung"
     raise ValueError(ten)
 
-KICH_BAN = ["S1_on_dinh", "S2_quanh_2", "S3_quanh_5", "S4_quanh_8", "S5_quanh_11",
-            "S6_xau_roi_hoi", "S7_dot_bien", "S8_nhieu_manh", "S9_mat_tin_hieu"]
+KICH_BAN = ["S1_on_dinh", "S2_quanh_5", "S3_quanh_11", "S4_xau_roi_hoi",
+            "S5_dot_bien", "S6_nhieu_manh", "S7_mat_tin_hieu"]
 
 def sinh_kich_ban(ten, seed, rho=RHO):
     rng = np.random.default_rng(seed)
@@ -258,10 +255,10 @@ def sinh_kich_ban(ten, seed, rho=RHO):
 # ======================= KHOI 7: CHON K =======================
 def nguong_xuong():
     """T_dn[k] = T_up[k] - 20 % do rong dai cua che do k."""
-    w = [max(1, round(TY_LE_VUNG_TRE * (T_UP[k] - (T_UP[k - 1] if k else 0)))) for k in range(4)]
+    w = [max(1, round(TY_LE_VUNG_TRE * (T_UP[k] - (T_UP[k - 1] if k else 0)))) for k in range(len(T_UP))]
     return [t - x for t, x in zip(T_UP, w)], w
 
-KB_DAO_DONG = ["S2_quanh_2", "S3_quanh_5", "S4_quanh_8", "S5_quanh_11", "S8_nhieu_manh"]
+KB_DAO_DONG = ["S2_quanh_5", "S3_quanh_11", "S6_nhieu_manh"]
 
 def quet_k(lut, ds_xau=(1, 2, 3), ds_tot=(2, 3, 4, 5, 6, 8), so_seed=8):
     """Chon cap (K_XAU, K_TOT) co tong K nho nhat (phan ung nhanh nhat) thoa ca 3 dieu kien:
@@ -384,9 +381,9 @@ def xuat_kich_ban_va_golden(lut, thu_muc):
 def ve(lut, thu_muc):
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    ds = [("S3_quanh_5", "Dao động quanh 5 % (phóng to 5 s)", (10, 15)),
-          ("S6_xau_roi_hoi", "Xấu dần 1 → 13 % rồi hồi phục", None),
-          ("S7_dot_bien", "Bước nhảy 1 → 6 → 12 → 3 %", None)]
+    ds = [("S2_quanh_5", "Dao động quanh 5 % (phóng to 5 s)", (10, 15)),
+          ("S4_xau_roi_hoi", "Xấu dần 1 → 13 % rồi hồi phục", None),
+          ("S5_dot_bien", "Bước nhảy 1 → 8 → 13 → 3 %", None)]
     fig, ax = plt.subplots(6, 1, figsize=(11, 11), gridspec_kw=dict(height_ratios=[1, 1.2] * 3))
     for i, (ten, tieu_de, cua_so) in enumerate(ds):
         q_do, _ = sinh_kich_ban(ten, SEED)
@@ -399,7 +396,7 @@ def ve(lut, thu_muc):
         a.set_ylim(0, 16); a.set_ylabel("QBER (%)"); a.set_title(tieu_de, fontsize=10, loc="left")
         b.step(t, chay_don(q, T_UP), where="post", color="tab:red", lw=0.7, alpha=0.55, label="Ngưỡng đơn")
         b.step(t, chay_lut(q, lut), where="post", color="tab:blue", lw=1.6, label="LUT hysteresis + xác nhận")
-        b.set_ylim(-0.4, 4.4); b.set_yticks(range(5)); b.set_ylabel("MODE"); b.invert_yaxis()
+        b.set_ylim(-0.4, NMODE - 0.6); b.set_yticks(range(NMODE)); b.set_yticklabels(['Xanh', 'Vàng', 'Đỏ']); b.set_ylabel("Đèn"); b.invert_yaxis()
         if cua_so:
             a.set_xlim(*cua_so); b.set_xlim(*cua_so)
         if i == 0:
@@ -417,11 +414,11 @@ def main():
         print("KHOI 7: quet cap (K_XAU, K_TOT)")
         K_XAU, K_TOT, b = quet_k(lut); ghi_csv(b, OUT / "quet_K.csv")
     print("Chot: K_XAU = %d (%d ms), K_TOT = %d (%d ms)" % (K_XAU, K_XAU * TC_MS, K_TOT, K_TOT * TC_MS))
-    ghi_lut_h(lut, T_UP, t_dn, OUT / "lut5.h")
+    ghi_lut_h(lut, T_UP, t_dn, OUT / "lut3.h")
     fw = OUT.parent / "firmware" / "core"          # chep thang vao firmware
     if fw.is_dir():
-        ghi_lut_h(lut, T_UP, t_dn, fw / "lut5.h")
-    np.savetxt(OUT / "lut5.csv", lut, fmt="%d", delimiter=",")
+        ghi_lut_h(lut, T_UP, t_dn, fw / "lut3.h")
+    np.savetxt(OUT / "lut3.csv", lut, fmt="%d", delimiter=",")
     json.dump(dict(T_up=T_UP, T_dn=t_dn, w=w, K_xau=K_XAU, K_tot=K_TOT, Tc_ms=TC_MS,
                    T_up_pt=[round(t * 15 / 255, 2) for t in T_UP],
                    T_dn_pt=[round(t * 15 / 255, 2) for t in t_dn]),
@@ -441,7 +438,7 @@ def main():
     for tau in (1.0, 10.0):
         r = float(np.exp(-1.0 / tau))
         b = danh_gia(lut, rho=r, so_seed=5)
-        g = [h["giam_pt"] for h in b if h["kich_ban"].startswith(("S2", "S3", "S4", "S5"))]
+        g = [h["giam_pt"] for h in b if h["kich_ban"].startswith(("S2", "S3"))]
         print("  do nhay tau_c = %.0f ms: giam o kich ban dao dong = %s" % (tau, g))
         ghi_csv(b, OUT / f"so_sanh_tau_{tau:.0f}ms.csv")
     xuat_kich_ban_va_golden(lut, OUT / "kich_ban")

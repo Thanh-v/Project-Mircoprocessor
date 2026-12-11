@@ -1,7 +1,7 @@
 /* test_core.c - Kiem thu firmware tren PC (gcc), truoc khi nap kit.
  *   1. Golden: 9 kich ban x 2 bo dieu khien, so voi Python tung mau.
  *   2. LUT: dung quy tac (xau di nhay thang, tot len 1 bac, vung tre).
- *   3. Loi UART: CRC sai, mat SEQ, mat mau -> giu, qua han -> MODE_4,
+ *   3. Loi UART: CRC sai, mat SEQ, mat mau -> giu, qua han -> MODE_2 (do),
  *      rac giua dong, FIFO tran, lenh CONFIG sai.
  * Bien dich: gcc -O2 -std=c99 -Wall -Wextra -I../core test_core.c ../core/qkd_app.c ../core/qkd_core.c ../core/qkd_proto.c -o test_core
  * Chay:      ./test_core ../../ket_qua/kich_ban
@@ -10,7 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "qkd_app.h"
-#include "lut5.h"
+#include "lut3.h"
 
 static int g_fail, g_pass;
 #define CHECK(c, msg) do { if (c) g_pass++; else { g_fail++; printf("  FAIL: %s (dong %d)\n", msg, __LINE__); } } while (0)
@@ -99,18 +99,19 @@ static int run_golden(const char *dir, const char *name)
 static void test_lut(void)
 {
     int ok = 1;
-    for (int m = 0; m < 5; m++)
+    const int NB = QKD_NMODE - 1;                                       /* so ranh gioi */
+    for (int m = 0; m < QKD_NMODE; m++)
         for (int q = 0; q < 256; q++) {
             int u = 0, d = 0, e;
-            for (int k = 0; k < 4; k++) { u += q >= QKD_T_UP[k]; d += q > QKD_T_DN[k]; }
+            for (int k = 0; k < NB; k++) { u += q >= QKD_T_UP[k]; d += q > QKD_T_DN[k]; }
             e = (u > m) ? u : (d < m) ? m - 1 : m;
             if (Hysteresis_LUT[m][q] != e) ok = 0;
-            if (q >= QKD_T_UP[3] && Hysteresis_LUT[m][q] != 4) ok = 0;    /* >= 11 % luon MODE_4 */
+            if (q >= QKD_T_UP[NB - 1] && Hysteresis_LUT[m][q] != QKD_MODE_ABORT) ok = 0; /* >= 11 % luon do */
         }
     CHECK(ok, "LUT dung quy tac");
-    for (int k = 0; k < 4; k++) CHECK(QKD_T_DN[k] < QKD_T_UP[k], "T_dn < T_up");
+    for (int k = 0; k < NB; k++) CHECK(QKD_T_DN[k] < QKD_T_UP[k], "T_dn < T_up");
     CHECK(qkd_quantize(0) == 0 && qkd_quantize(1500) == 255 && qkd_quantize(10000) == 255, "luong tu bien");
-    CHECK(qkd_quantize(200) == 34 && qkd_quantize(500) == 85 && qkd_quantize(1100) == 187, "luong tu danh dinh");
+    CHECK(qkd_quantize(500) == 85 && qkd_quantize(1100) == 187, "luong tu danh dinh");
 }
 
 /* ---------- 3. loi UART va an toan ---------- */
@@ -124,25 +125,25 @@ static void test_faults(void)
     qkd_app_tick(&a);
     CHECK(g_nlog == 0, "chua RESET: khong tick");
 
-    /* khoi dong o MODE_4, kenh tot -> len dan MODE_0 */
+    /* khoi dong o MODE_2 (do), kenh tot -> len dan MODE_0 (xanh) */
     start(&a, QKD_CTRL_HYST);
-    CHECK(g_led == 4, "khoi dong MODE_4");
+    CHECK(g_led == 2, "khoi dong MODE_2 do");
     for (int k = 0; k < 40; k++) { send_sample(&a, (uint16_t)k, 100); qkd_app_tick(&a); }
     CHECK((g_log[g_nlog - 1].flags & 7) == 0, "kenh 1 % -> MODE_0");
     CHECK(g_log[QKD_K_BETTER - 1].flags & QKD_F_SWITCHED, "tot len sau K_BETTER chu ky");
     CHECK(!(g_log[QKD_K_BETTER - 2].flags & QKD_F_SWITCHED), "chua du K_BETTER: giu");
 
-    /* 1 mau 6 % (MODE_0 -> ung vien MODE_2): chua doi; 2 mau lien tiep: doi */
-    send_sample(&a, 40, 600); qkd_app_tick(&a);
+    /* 1 mau 8 % (MODE_0 -> ung vien MODE_1): chua doi; K_WORSE mau lien tiep: doi */
+    send_sample(&a, 40, 800); qkd_app_tick(&a);
     CHECK((g_log[g_nlog - 1].flags & 7) == 0, "1 mau xau don le: giu (K_WORSE)");
     send_sample(&a, 41, 100); qkd_app_tick(&a);
     CHECK((g_log[g_nlog - 1].flags & 7) == 0, "gai nhieu bi loc");
-    for (int k = 0; k < QKD_K_WORSE; k++) { send_sample(&a, (uint16_t)(42 + k), 600); qkd_app_tick(&a); }
-    CHECK((g_log[g_nlog - 1].flags & 7) == 2, "xau that K_WORSE chu ky: nhay thang MODE_2");
+    for (int k = 0; k < QKD_K_WORSE; k++) { send_sample(&a, (uint16_t)(42 + k), 800); qkd_app_tick(&a); }
+    CHECK((g_log[g_nlog - 1].flags & 7) == 1, "xau that K_WORSE chu ky: MODE_1 vang");
 
-    /* 1 mau 12 % -> MODE_4 ngay trong tick do */
+    /* 1 mau 12 % -> MODE_2 do ngay trong tick do */
     send_sample(&a, 50, 1200); qkd_app_tick(&a);
-    CHECK((g_log[g_nlog - 1].flags & 7) == 4, "QBER 12 % -> MODE_4 ngay");
+    CHECK((g_log[g_nlog - 1].flags & 7) == 2, "QBER 12 % -> do ngay");
 
     /* CRC sai: khung bi bo, co bao loi, tick do khong co mau */
     start(&a, QKD_CTRL_HYST);
@@ -163,15 +164,15 @@ static void test_faults(void)
     send_sample(&a, 4, 100); qkd_app_tick(&a);
     CHECK(g_log[g_nlog - 1].sseq == 4, "dong bo lai sau rac");
 
-    /* mat mau: giu che do, du 100 ms -> MODE_4 */
+    /* mat mau: giu che do, du 100 ms -> MODE_2 do */
     start(&a, QKD_CTRL_HYST);
     for (int k = 0; k < 30; k++) { send_sample(&a, (uint16_t)k, 300); qkd_app_tick(&a); }
     uint8_t before = g_log[g_nlog - 1].flags & 7;
     for (int k = 0; k < 9; k++) qkd_app_tick(&a);
     CHECK((g_log[g_nlog - 1].flags & 7) == before, "mat 90 ms: giu che do");
     qkd_app_tick(&a);
-    CHECK((g_log[g_nlog - 1].flags & 7) == 4 && (g_log[g_nlog - 1].flags & QKD_F_FAILSAFE),
-          "mat 100 ms: MODE_4 fail-safe");
+    CHECK((g_log[g_nlog - 1].flags & 7) == 2 && (g_log[g_nlog - 1].flags & QKD_F_FAILSAFE),
+          "mat 100 ms: do fail-safe");
     for (int k = 30; k < 60; k++) { send_sample(&a, (uint16_t)k, 300); qkd_app_tick(&a); }
     CHECK((g_log[g_nlog - 1].flags & 7) == before, "co mau lai: hoi phuc");
 
@@ -189,8 +190,8 @@ static void test_faults(void)
 int main(int argc, char **argv)
 {
     const char *dir = (argc > 1) ? argv[1] : "../../ket_qua/kich_ban";
-    const char *ds[] = { "S1_on_dinh", "S2_quanh_2", "S3_quanh_5", "S4_quanh_8", "S5_quanh_11",
-                         "S6_xau_roi_hoi", "S7_dot_bien", "S8_nhieu_manh", "S9_mat_tin_hieu" };
+    const char *ds[] = { "S1_on_dinh", "S2_quanh_5", "S3_quanh_11", "S4_xau_roi_hoi",
+                         "S5_dot_bien", "S6_nhieu_manh", "S7_mat_tin_hieu" };
     printf("1. Golden (so voi Python):\n");
     for (unsigned i = 0; i < sizeof ds / sizeof ds[0]; i++) run_golden(dir, ds[i]);
     printf("2. LUT:\n"); test_lut();

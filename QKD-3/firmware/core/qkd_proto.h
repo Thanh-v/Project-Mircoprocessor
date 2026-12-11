@@ -7,7 +7,7 @@
  * PC -> MCU
  *   0x01 SAMPLE  2 B : qber_x100 u16 (0..10000 = 0..100 %)
  *   0x02 CONFIG  2 B : ctrl u8 (0 SINGLE, 1 HYST), period_ms u8 (10..100)
- *   0x03 RESET   0 B : xoa FIFO, thong ke, ve MODE_4, bat dau chay
+ *   0x03 RESET   0 B : xoa FIFO, thong ke, ve MODE_2 do, bat dau chay
  *   0x04 STATS   0 B : xin bang thong ke
  *   0x05 STOP    0 B : dung tick (het kich ban)
  * MCU -> PC
@@ -39,7 +39,7 @@
 #define QKD_F_SWITCHED   0x08u
 #define QKD_F_HOLD       0x10u   /* chu ky nay khong co mau */
 #define QKD_F_HYST       0x20u   /* dang chay bo dieu khien hysteresis */
-#define QKD_F_FAILSAFE   0x40u   /* MODE_4 do mat du lieu */
+#define QKD_F_FAILSAFE   0x40u   /* MODE_2 do vi mat du lieu */
 /* err trong LOG (tu lan LOG truoc) */
 #define QKD_E_CRC        0x01u
 #define QKD_E_SEQ        0x02u

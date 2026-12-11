@@ -9,6 +9,7 @@ Hai che do ket noi (cung mot code giao thuc va phan tich):
 Vi du:
   python host.py --virtual ../firmware/pc_test/virtual_mcu --kich-ban ../ket_qua/kich_ban/S3_quanh_5.bin
   python host.py --cong COM5 --tat-ca
+  python host.py --cong COM5 --tat-ca --demo        (cham 10 lan, 1/10 mau, ve do thi truc tiep)
   python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi crc=0.01,mat=0.01,rac=0.005
   python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi dut=1500:40   (rut cap 400 ms)
 
@@ -138,7 +139,60 @@ def chay_virtual(exe, mau, ctrl, chu_ky, loi):
         subprocess.run([str(exe), str(fi), str(fo)], check=True)
         return BoTach().nap(fo.read_bytes())
 
-def chay_serial(cong, mau, ctrl, chu_ky, loi, baud=115200):
+MAU_LED = ["XANH", "VANG", "DO"]
+
+class DoThi:
+    """Do thi cap nhat truc tiep: QBER (tren) va den (duoi) cua ca hai bo dieu khien."""
+    def __init__(self):
+        import matplotlib.pyplot as plt
+        self.plt = plt
+        plt.ion()
+        self.fig, (self.a1, self.a2) = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True,
+                                                    gridspec_kw=dict(height_ratios=[3, 2]))
+        self.fig.canvas.manager.set_window_title("QKD-3 - chay tren kit")
+    def bat_dau(self, ten, n, chu_ky):
+        self.ten, self.dt = ten, chu_ky / 1000
+        self.t = {0: [], 1: []}; self.q = {0: [], 1: []}; self.m = {0: [], 1: []}
+        a1, a2 = self.a1, self.a2
+        a1.clear(); a2.clear()
+        for y, c in ((5, "#BA7517"), (11, "#E24B4A")):
+            a1.axhline(y, ls=":", lw=1, color=c)
+        a1.text(n * self.dt, 5, " 5 %", va="center", fontsize=8, color="#BA7517")
+        a1.text(n * self.dt, 11, " 11 %", va="center", fontsize=8, color="#E24B4A")
+        a1.set_ylim(0, 15.5); a1.set_ylabel("QBER (%)"); a1.grid(alpha=.25)
+        a2.set_ylim(-0.4, 2.4); a2.set_yticks([0, 1, 2]); a2.set_yticklabels(["Xanh", "Vang", "Do"])
+        a2.set_xlim(0, n * self.dt); a2.set_xlabel("Thoi gian (s)"); a2.grid(alpha=.25)
+        for k, c in ((0, "#2E8B3D"), (1, "#EF9F27"), (2, "#E24B4A")):
+            a2.axhspan(k - .4, k + .4, color=c, alpha=.08)
+        self.lq, = a1.plot([], [], lw=.8, color="#555")
+        self.ld, = a2.plot([], [], lw=.8, color="#E24B4A", alpha=.7, drawstyle="steps-post", label="Nguong don")
+        self.lh, = a2.plot([], [], lw=2.2, color="#185FA5", drawstyle="steps-post", label="Hysteresis")
+        a2.legend(loc="upper right", fontsize=8)
+        self.t_ve = 0
+    def luot(self, ctrl):
+        self.ctrl = ctrl
+        self.fig.suptitle("%s  |  dang chay: %s" % (self.ten, "NGUONG DON" if ctrl == 0 else "HYSTERESIS"),
+                          fontsize=12, color="#A32D2D" if ctrl == 0 else "#185FA5")
+    def them(self, seq, p):
+        r = giai_log(seq, p)
+        if r["sample_seq"] < 0:
+            return
+        c = self.ctrl
+        self.t[c].append(r["sample_seq"] * self.dt); self.q[c].append(r["q_idx"] * 15 / 255)
+        self.m[c].append(r["mode"])
+        if time.time() - self.t_ve > 0.15:
+            self.ve()
+    def ve(self):
+        c = self.ctrl
+        self.lq.set_data(self.t[c], self.q[c])
+        self.ld.set_data(self.t[0], self.m[0]); self.lh.set_data(self.t[1], self.m[1])
+        self.fig.canvas.draw_idle(); self.plt.pause(0.001); self.t_ve = time.time()
+    def ket_thuc(self, chu_thich, duong_dan):
+        self.ve()
+        self.fig.suptitle("%s  |  %s" % (self.ten, chu_thich), fontsize=12, color="black")
+        self.fig.savefig(duong_dan, dpi=110); self.plt.pause(0.5)
+
+def chay_serial(cong, mau, ctrl, chu_ky, loi, baud=115200, hien=None):
     import serial                                            # pip install pyserial
     s = serial.Serial(cong, baud, timeout=0.05)
     tach, khung_nhan = BoTach(), []
@@ -175,6 +229,8 @@ def chay_serial(cong, mau, ctrl, chu_ky, loi, baud=115200):
         for (ty, seq, p) in doc(0.0):
             if ty != T_LOG:
                 continue
+            if hien:
+                hien(seq, p)
             muc = p[5] >> 4                                  # muc FIFO MCU bao ve
             if da_gui >= n and muc == 0:                     # da gui het va MCU da dung het
                 xong = True; break
@@ -209,6 +265,15 @@ def so_golden(log, golden_csv, cot):
     sai = sum(1 for r in log if r["sample_seq"] in g and g[r["sample_seq"]] != (r["q_idx"], r["mode"]))
     return sai, sum(1 for r in log if r["sample_seq"] in g)
 
+def so_golden_tinh(log, mau, ctrl):
+    """Golden tinh lai bang thuat toan Python cho chuoi mau da rut gon."""
+    import qkd3_sim as sim
+    q = np.array([sim.luong_tu(int(x)) for x in mau])
+    m = sim.chay_don(q, sim.T_UP) if ctrl == 0 else sim.chay_lut(q, sim.tao_lut(sim.T_UP, sim.nguong_xuong()[0]))
+    sai = sum(1 for r in log if 0 <= r["sample_seq"] < len(q)
+              and (q[r["sample_seq"]], m[r["sample_seq"]]) != (r["q_idx"], r["mode"]))
+    return sai, sum(1 for r in log if 0 <= r["sample_seq"] < len(q))
+
 def ghi_log(log, duong_dan):
     with open(duong_dan, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(log[0].keys())); w.writeheader(); w.writerows(log)
@@ -222,7 +287,16 @@ def main():
     ap.add_argument("--chu-ky", type=int, default=10)
     ap.add_argument("--loi", default="", help="vd: crc=0.01,mat=0.01,rac=0.005")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--so-mau", type=int, default=0, help="chi gui N mau dau cua moi kich ban")
+    ap.add_argument("--buoc", type=int, default=1, help="lay 1 trong N mau (giu hinh dang kich ban)")
+    ap.add_argument("--do-thi", action="store_true", help="ve do thi QBER va den truc tiep")
+    ap.add_argument("--demo", action="store_true",
+                    help="che do quan sat: chu ky 100 ms, lay 1/10 mau (300 mau, 30 s/luot), ve do thi")
     a = ap.parse_args()
+    if a.demo:
+        a.chu_ky, a.buoc, a.do_thi = 100, 10, True
+    do_thi = DoThi() if (a.do_thi and a.cong) else None
+    bo_dau = max(1, 1000 // a.chu_ky)                        # bo 1 s dau (khoi dong)
 
     goc = Path(__file__).resolve().parent.parent / "ket_qua"
     ds = [Path(p) for p in a.kich_ban]
@@ -234,17 +308,33 @@ def main():
     tong = []
     for kb in ds:
         mau = np.frombuffer(kb.read_bytes(), dtype="<u2")
+        if a.buoc > 1:
+            mau = mau[::a.buoc].copy()
+        if a.so_mau:
+            mau = mau[:a.so_mau]
+        rut_gon = a.buoc > 1 or a.so_mau
+        if do_thi:
+            do_thi.bat_dau(kb.stem, len(mau), a.chu_ky)
         kq = {}
         for ctrl, ten in ((0, "single"), (1, "hyst")):
+            print("=== %s | %s | %d mau x %d ms = %.0f s ===" % (
+                kb.stem, "NGUONG DON" if ctrl == 0 else "HYSTERESIS (LUT + xac nhan)",
+                len(mau), a.chu_ky, len(mau) * a.chu_ky / 1000), flush=True)
             loi = TiemLoi(a.loi, a.seed)                     # cung chuoi loi cho ca hai
+            if do_thi:
+                do_thi.luot(ctrl)
             frames = (chay_virtual(a.virtual, mau, ctrl, a.chu_ky, loi) if a.virtual
-                      else chay_serial(a.cong, mau, ctrl, a.chu_ky, loi))
+                      else chay_serial(a.cong, mau, ctrl, a.chu_ky, loi,
+                                       hien=do_thi.them if do_thi else None))
             log = lay_log(frames)
             duoi = ("_loi_" + "".join(c if c.isalnum() else "-" for c in a.loi)) if a.loi else ""
+            duoi += "_demo" if rut_gon else ""
             ghi_log(log, thu_muc_log / f"{kb.stem}_{ten}{duoi}.csv")
-            tk = thong_ke(log)
+            tk = thong_ke(log, bo_dau)
             gold = kb.with_name(kb.stem + "_golden.csv")
-            if not a.loi and gold.exists():
+            if not a.loi and rut_gon:
+                tk["sai_golden"], tk["so_mau"] = so_golden_tinh(log, mau, ctrl)
+            elif not a.loi and gold.exists():
                 tk["sai_golden"], tk["so_mau"] = so_golden(log, gold, "mode_" + ("single" if ctrl == 0 else "hyst"))
             kq[ten] = tk
         giam = 100 * (1 - kq["hyst"]["N"] / kq["single"]["N"]) if kq["single"]["N"] else float("nan")
@@ -256,14 +346,22 @@ def main():
                  sai_golden=(kq["single"]["sai_golden"] + kq["hyst"]["sai_golden"])
                  if "sai_golden" in kq["hyst"] else "")
         tong.append(h)
+        if do_thi:
+            (goc / "do_thi_kit").mkdir(exist_ok=True)
+            do_thi.ket_thuc("nguong don %d lan -> hysteresis %d lan, giam %.1f %%" %
+                            (h["N_single"], h["N_hyst"], h["giam_pt"]),
+                            goc / "do_thi_kit" / f"{kb.stem}.png")
         print("%-16s N %5d -> %4d  giam %5.1f %%  hold %d  failsafe %d  log_loi %d  sai_golden %s"
               % (h["kich_ban"], h["N_single"], h["N_hyst"], h["giam_pt"], h["hold"],
                  h["failsafe"], h["log_loi"], h["sai_golden"]))
     nhan = "".join(c if c.isalnum() else "-" for c in a.loi)
-    ten = "tong_hop_mcu" + ("_loi_" + nhan if a.loi else "") + ".csv"
+    ten = "tong_hop_mcu" + ("_loi_" + nhan if a.loi else "") + ("_demo" if (a.buoc > 1 or a.so_mau) else "") + ".csv"
     with open(goc / ten, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(tong[0].keys())); w.writeheader(); w.writerows(tong)
     print("Da ghi", goc / ten, "va log tung lan chay trong", thu_muc_log)
+    if do_thi:
+        print("Do thi tung kich ban:", goc / "do_thi_kit", "(dong cua so do thi de ket thuc)")
+        do_thi.plt.ioff(); do_thi.plt.show()
 
 if __name__ == "__main__":
     main()
