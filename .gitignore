@@ -1,7 +1,11 @@
 .venv/
 __pycache__/
 *.py[cod]
-.pytest_cache/
-outputs/
+build/
+*.exe
+ket_qua/log/
+ket_qua/do_thi_kit/
+firmware/pc_test/test_core
+firmware/pc_test/virtual_mcu
 *.csv
 *.png
