@@ -1,5 +1,0 @@
-build/
-*.exe
-__pycache__/
-*.pyc
-ket_qua/log/
