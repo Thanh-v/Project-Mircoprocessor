@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mô phỏng QKD-3</title>
+<meta name="claude:search" content="Có tab Phần cứng chạy mã máy Thumb-2 thật trên bộ giả lập Cortex-M4: thanh ghi, ống lệnh, ngăn xếp, NVIC, ma trận bus AHB, Flash/SRAM, TIM2, USART2, DMA. Trình mô phỏng tương tác bộ điều khiển thích nghi QKD-3 dùng bảng tra LUT[3][256] với trễ bất đối xứng (hysteresis) trên STM32F411. Người dùng chọn kịch bản QBER, chạy từng chu kỳ hoặc từng giai đoạn, xem đèn xanh vàng đỏ, mã C đang chạy, bảng LUT, máy trạng thái FSM, giản đồ thời gian và khung UART. Giao diện sáng dạng nhiều bảng như một trình mô phỏng vi xử lý, so sánh ngưỡng đơn với hysteresis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e8ebf0,#0d1117);--pn:light-dark(#fff,#161b22);--ink:light-dark(#18202c,#e2e8f0);--mut:light-dark(#5b6676,#94a1b3);--ln:light-dark(#d3d9e2,#2a3341);--ac:light-dark(#1f5fd6,#6ea0ff);--acs:light-dark(#e5edfc,#1a2840);--hl:light-dark(#fff1a8,#4d4210);--code:light-dark(#fafbfd,#0f141b);--G:#16a34a;--Y:#eab308;--R:#dc2626;--Gs:light-dark(#d9f2e1,#12331f);--Ys:light-dark(#fbefc2,#3a3110);--Rs:light-dark(#f9d9d9,#3d1717);--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.mono,code{font-family:var(--mono)}
+/* toolbar */
+header{position:sticky;top:0;z-index:20;background:var(--pn);border-bottom:1px solid var(--ln)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px max(12px,env(safe-area-inset-left,0px))}
+h1{font-size:21px;line-height:1.05;margin:0 8px 0 0;color:var(--ac);font-weight:700;white-space:nowrap}
+.btn{min-height:40px;padding:0 14px;border:1px solid var(--ln);background:var(--pn);border-radius:6px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--ac)}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+.btn.go{background:var(--G);border-color:var(--G);color:#fff;font-weight:600;min-width:92px;justify-content:center}
+.btn.go.on{background:#b45309;border-color:#b45309}
+.grp{display:inline-flex}.grp .btn{border-radius:0;margin-left:-1px}.grp .btn:first-child{border-radius:6px 0 0 6px;margin:0}.grp .btn:last-child{border-radius:0 6px 6px 0}
+.seg .btn[aria-pressed=true]{background:var(--ac);color:#fff;border-color:var(--ac)}
+select{min-height:40px;border:1px solid var(--ln);border-radius:6px;background:var(--pn);padding:0 8px;font-size:15px;max-width:100%}
+.lbl{color:var(--mut);font-size:14px}
+input[type=range]{accent-color:var(--ac);height:28px}
+.status{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:6px max(12px,env(safe-area-inset-left,0px));border-top:1px solid var(--ln);font-size:14px;background:var(--acs)}
+.dot{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ac)}
+.dot::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.status b{font-family:var(--mono);font-weight:600}
+details.menu{position:relative}
+details.menu summary{list-style:none}details.menu summary::-webkit-details-marker{display:none}
+details.menu .pop{position:absolute;right:0;top:46px;background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;box-shadow:0 8px 24px #0003;width:260px;z-index:30}
+.pop label{display:flex;gap:8px;align-items:center;min-height:32px}
+/* layout */
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:8px;padding:8px}
+main{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;align-content:start}
+aside{position:sticky;top:112px;align-self:start;max-height:calc(100vh - 120px);overflow:auto;background:var(--pn);border:1px solid var(--ln);border-radius:8px}
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:8px;display:flex;flex-direction:column;overflow:hidden}
+.pn.hide{display:none}
+.ph{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--ln)}
+.ph h2{font-size:13px;margin:0;color:var(--ac);font-weight:700;letter-spacing:.02em;flex:1}
+.ph h2 small{color:var(--mut);font-weight:500;letter-spacing:0}
+.ph button{border:1px solid var(--ln);background:var(--pn);border-radius:4px;min-width:30px;height:28px;font-size:13px;padding:0 6px}
+.pb{padding:10px 12px;overflow:auto}
+.s5{grid-column:span 5}.s3{grid-column:span 3}.s4{grid-column:span 4}.s7{grid-column:span 7}.s12{grid-column:span 12}
+@media(max-width:1350px){.s5,.s7{grid-column:span 6}.s3{grid-column:span 6}.s4{grid-column:span 6}}
+@media(max-width:1100px){.wrap{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;order:-1}}
+@media(max-width:820px){main>.pn{grid-column:span 12}}
+/* code */
+.code{font:13px/1.55 var(--mono);font-variant-ligatures:none;background:var(--code);border:1px solid var(--ln);border-radius:6px;overflow:auto;max-height:440px}
+.code div{display:grid;grid-template-columns:44px minmax(0,1fr);white-space:pre}
+.code div>span:first-child{color:var(--mut);text-align:right;padding-right:10px;user-select:none}
+.code div.p{background:var(--acs)}
+.code div.c{background:var(--hl)}
+.code div.c>span:first-child{color:var(--ink);font-weight:600}
+.code div.c>span:first-child::before{content:"▶ ";color:#c2410c}
+.k{color:light-dark(#1f4fd1,#7aa7ff)}.cm{color:light-dark(#7a8494,#7d8899);font-style:italic}.n{color:light-dark(#b4237a,#f08bc0)}
+/* vars */
+.vt{width:100%;border-collapse:collapse;font-size:14px}
+.vt td{padding:5px 4px;border-bottom:1px solid var(--ln)}
+.vt td:first-child{font-family:var(--mono);color:var(--ac)}
+.vt td:last-child{text-align:right;font-family:var(--mono);font-weight:600}
+.meter{display:flex;gap:3px;justify-content:flex-end}
+.meter i{width:14px;height:12px;border-radius:2px;background:var(--ln)}
+.meter i.on{background:var(--ac)}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.big div{border:1px solid var(--ln);border-radius:6px;padding:6px 8px}
+.big b{display:block;font:600 24px/1.1 var(--mono)}
+.big span{font-size:13px;color:var(--mut)}
+.big .acc b{color:var(--ac)}
+.tm{display:grid;grid-template-columns:84px minmax(0,1fr);gap:4px 8px;font-size:13px;align-items:center;margin-top:6px}
+.tmb{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--ln)}
+.tmb i{display:block;height:100%}
+/* kit */
+.kit{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:start}
+.board{background:linear-gradient(160deg,#f4f6f8,#dfe4ea);border:1px solid #b9c2cc;border-radius:10px;padding:10px;color:#1b2430;position:relative;min-height:190px}
+.board .nm{font:700 13px/1 Inter;color:#03234b}
+.board .st{font:600 11px/1 var(--mono);color:#3a4a5c}
+.chip{width:86px;height:86px;margin:14px auto 10px;background:linear-gradient(145deg,#2b2f36,#15181c);border-radius:6px;color:#c9d1db;font:600 11px/1.3 var(--mono);display:grid;place-items:center;text-align:center;box-shadow:0 3px 0 #0006;position:relative}
+.chip::before{content:"";position:absolute;inset:-6px;border:3px dotted #9aa4ae;border-radius:8px}
+.brow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.b1{width:44px;height:44px;border-radius:50%;border:4px solid #c9ced5;background:radial-gradient(circle at 35% 35%,#4f8cff,#1d4fc4);box-shadow:0 2px 0 #0005}
+.b1:active{transform:translateY(1px)}
+.ld2{display:flex;align-items:center;gap:6px;font:600 11px var(--mono);color:#3a4a5c}
+.ld2 i{width:12px;height:8px;border-radius:2px;background:#9fb4a6}
+.ld2 i.on{background:#22c55e;box-shadow:0 0 8px #22c55e}
+.lights{display:flex;gap:14px;justify-content:center}
+.tlw{text-align:center;font-size:13px;color:var(--mut)}
+.tl{width:58px;background:#1d2127;border-radius:14px;padding:8px;display:grid;gap:7px;margin:0 auto 4px;box-shadow:inset 0 0 0 2px #343a44}
+.tl i{width:42px;height:42px;border-radius:50%;display:block;opacity:.2}
+.tl .r{background:var(--R)}.tl .y{background:var(--Y)}.tl .g{background:var(--G)}
+.tl i.on{opacity:1;box-shadow:0 0 18px currentColor}
+.tl .r.on{color:var(--R)}.tl .y.on{color:var(--Y)}.tl .g.on{color:var(--G)}
+.lcd{margin-top:10px;background:#1c3b16;color:#a6f28a;border-radius:6px;padding:8px 10px;font:600 14px/1.45 var(--mono);box-shadow:inset 0 0 0 3px #0e220a}
+.inp{margin-top:12px;border-top:1px dashed var(--ln);padding-top:10px;display:grid;gap:8px}
+.inp .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inp input[type=range]{flex:1;min-width:140px}
+.chk{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 10px;border:1px solid var(--ln);border-radius:6px}
+.chk input{width:18px;height:18px;accent-color:var(--R)}
+.btn.warn{border-color:var(--R);color:var(--R)}
+/* lut + fsm + sys */
+canvas{display:block;width:100%}
+.note{font-size:13px;color:var(--mut);margin:6px 0 0}
+svg text{font-family:Inter,sans-serif}
+.fsm .nd circle{stroke-width:3}
+.fsm .ed path{fill:none;stroke:var(--mut);stroke-width:2;marker-end:url(#ah)}
+.fsm .ed.on path{stroke:var(--ac);stroke-width:4;marker-end:url(#ahA)}
+.fsm .ed text{fill:var(--mut);font-size:12px}
+.fsm .ed.on text{fill:var(--ac);font-weight:700}
+.sys rect{fill:var(--pn);stroke:var(--ln);stroke-width:1.5}
+.sys .on rect{fill:var(--hl);stroke:#c2410c;stroke-width:2.5}
+.sys text{fill:var(--ink);font-size:13px}
+.sys text.s{fill:var(--mut);font-size:11.5px}
+.sys path{fill:none;stroke:var(--mut);stroke-width:1.8;marker-end:url(#ahS)}
+.sys .grp>rect{fill:none;stroke:var(--ac);stroke-dasharray:5 4}
+/* tables */
+.tw{overflow:auto;max-height:300px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{text-align:left;color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--pn);padding:4px 6px;border-bottom:1px solid var(--ln)}
+table.t td{padding:4px 6px;border-bottom:1px solid var(--ln);vertical-align:top}
+.hex{font-family:var(--mono);white-space:nowrap}
+.hex .crc{color:#c2410c;font-weight:600}.hex .bad{color:#fff;background:var(--R);border-radius:3px;padding:0 2px}
+.chipm{display:inline-block;padding:0 7px;border-radius:10px;font-size:12px;font-weight:600;color:#fff}
+.m0{background:var(--G)}.m1{background:var(--Y);color:#1b1b1b}.m2{background:var(--R)}
+/* side */
+.tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--ln);flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:8px 10px;border-radius:6px 6px 0 0;min-height:38px;font-weight:600;color:var(--mut)}
+.tabs button[aria-selected=true]{background:var(--ac);color:#fff}
+.sec{padding:10px 14px;border-bottom:1px solid var(--ln)}
+.sec h3{font-size:12px;margin:0 0 4px;color:var(--mut);font-weight:700;letter-spacing:.04em}
+.sec.hov{background:light-dark(#fff8d6,#2e2a12)}
+.sec p{margin:4px 0}
+.sec .ok{color:var(--G)}
+.tp p,.tp li{font-size:14px}
+.tp{padding:6px 14px 14px}
+.tp h4{margin:12px 0 4px;font-size:14px;color:var(--ac)}
+.tp ul{padding-left:18px;margin:4px 0}
+a{color:var(--ac)}
+kbd{font:12px var(--mono);border:1px solid var(--ln);border-radius:4px;padding:0 4px}
+@media(max-width:600px){h1{font-size:18px}.big b{font-size:19px}.kit{grid-template-columns:minmax(0,1fr)}}
+/* tab phần cứng */
+[hidden]{display:none!important}
+.hw .code div{grid-template-columns:40px minmax(0,1fr)}
+.srcw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.srcw .code{max-height:400px;font-size:12.5px}
+#hA div{grid-template-columns:66px 70px minmax(0,1fr)}
+#hA div.c>span:first-child::before{content:none}#hA div.c>span:first-child{color:#c2410c}
+#hA div>span:nth-child(2){color:var(--mut);font-size:11.5px}
+.code div.p{background:var(--acs)}
+.regs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.rg{border:1px solid var(--ln);border-radius:5px;padding:2px 6px;display:flex;justify-content:space-between;gap:4px;font:12.5px/1.6 var(--mono)}
+.rg b{color:var(--ac);font-weight:600}.rg.ch{background:var(--hl);border-color:#c2410c}
+.flg{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.fl{width:28px;height:26px;display:grid;place-items:center;border:1px solid var(--ln);border-radius:5px;font:600 13px var(--mono);color:var(--mut)}
+.fl.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.fl2{padding:0 8px;height:26px;display:inline-flex;align-items:center;border:1px solid var(--ln);border-radius:13px;font-size:12.5px}
+.fl2.warn{border-color:var(--R);color:var(--R)}.fl2.slp{background:var(--acs)}
+.pipe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+.ps{border:1px solid var(--ln);border-radius:6px;padding:4px 7px;font-size:12.5px;overflow:hidden}
+.ps b{display:block;font-size:11.5px;color:var(--mut)}.ps code{font-size:11.5px;color:var(--mut)}
+.ps.ex{border-color:#c2410c;background:var(--hl)}.ps em{display:block;color:#c2410c;font-size:11px;font-style:normal}
+.alu{border:1px dashed var(--ln);border-radius:6px;padding:6px 8px;font-size:13px;min-height:34px}
+.alu code{font-size:12px}.mut{color:var(--mut)}
+.kv{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:8px 0 4px}.kv b{font-family:var(--mono)}
+.trc{font:12px/1.5 var(--mono);border:1px solid var(--ln);border-radius:6px;max-height:190px;overflow:auto;background:var(--code)}
+.trc div{display:grid;grid-template-columns:70px minmax(0,1fr) 28px;gap:6px;padding:0 6px;white-space:nowrap}
+.trc div>span:last-child{text-align:right;color:var(--mut)}.trc div.c{background:var(--hl)}
+table.stk td{padding:2px 6px;font-size:12px}table.stk tr.dead td{color:var(--mut);opacity:.6}
+table.stk tr.fr td{background:var(--Rs)}tr.hit td{background:var(--hl)!important}.spm{color:#c2410c}
+table.nv td{text-align:center}table.nv td:nth-child(2){text-align:left}
+table.nv tr.act td{background:var(--hl)}table.nv tr.pend td{background:var(--acs)}
+.bus{width:100%;min-width:520px}
+.bus .bl{stroke:var(--ln);stroke-width:3;fill:none}.bus .bl.dash{stroke-dasharray:6 4}
+.bus .bl.on{stroke:#c2410c;stroke-width:5}
+.bus .nd{fill:var(--pn);stroke:var(--mut);stroke-width:2}.bus .nd.on{fill:#c2410c;stroke:#c2410c}
+.bus .bx rect{fill:var(--pn);stroke:var(--mut);stroke-width:1.5}.bus .bx.on rect{fill:var(--hl);stroke:#c2410c;stroke-width:2.5}
+.bus .bx.off{opacity:.45}.bus text{fill:var(--ink);font-size:12.5px}.bus .bt{fill:var(--mut);font-size:11px}
+.bus .mx{fill:none;stroke:var(--ac);stroke-dasharray:5 4}
+.hexd{font:12px/21px var(--mono)}
+.hexd div{display:flex;gap:3px;white-space:nowrap}.hexd .ha{color:var(--mut);width:70px}
+.hexd i{font-style:normal;width:19px;text-align:center;border-radius:3px}
+.hexd i.hit.r{background:var(--acs);outline:1px solid var(--ac)}.hexd i.hit.w{background:var(--hl);outline:1px solid #c2410c}
+.hexd i.pcb{background:var(--hl);font-weight:600}.hexd .hs{color:var(--mut);margin-left:6px;font-family:Inter,sans-serif;font-size:11.5px}
+.memb{max-height:420px;overflow:auto}
+table.mt td{padding:2px 6px;font-size:12.5px}tr.hit.w td{background:var(--hl)!important}tr.hit.r td{background:var(--acs)!important}
+.ffw{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+.ff{border:1px solid var(--ln);border-radius:4px;text-align:center;font:11px/1.3 var(--mono);color:var(--mut);padding:2px 0}
+.ff b{color:var(--ink);font-weight:600}.ff.tl{border:2px solid var(--G)}.ff.hd{border:2px solid #c2410c}.ff.hit{background:var(--hl)}
+table.pr{margin-bottom:6px}table.pr td{padding:2px 6px;font-size:12.5px}.pg{background:var(--acs);font-weight:600;color:var(--ac);font-size:13px;padding:3px 8px;border-radius:4px}
+.tg{display:inline-block;padding:0 6px;margin:1px 2px;border-radius:9px;font-size:11.5px;border:1px solid var(--ln);color:var(--mut)}
+.tg.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.pbar{display:inline-block;width:80px;height:8px;background:var(--ln);border-radius:4px;overflow:hidden;vertical-align:middle}.pbar i{display:block;height:100%;background:var(--ac)}
+.lw{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}.lw h4{margin:2px 0 4px;font-size:12.5px;color:var(--mut)}
+.lw td{padding:2px 5px!important;font-size:12.5px}.warn{color:var(--R)}
+.hwk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.hwk .tl{width:44px;padding:6px;gap:5px;border-radius:12px;display:flex;flex-direction:column;margin:0}.hwk .tl i{width:30px;height:30px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
+#hKs{font-size:13px;margin:6px 0 0}
+@media(max-width:700px){.srcw,.lw{grid-template-columns:minmax(0,1fr)}.regs{grid-template-columns:repeat(2,minmax(0,1fr))}.pipe{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Mô phỏng QKD-3</h1>
+    <div class="grp seg" id="tabSw">
+      <button class="btn" data-tab="alg" data-tip="Mô phỏng ở mức thuật toán: hai bộ điều khiển (ngưỡng đơn và hysteresis), bảng LUT, FSM, giản đồ thời gian.">Thuật toán</button>
+      <button class="btn" data-tab="hw" data-tip="Mô phỏng ở mức phần cứng: chạy từng lệnh mã máy thật của firmware trên lõi Cortex-M4, thấy thanh ghi, ngăn xếp, ngắt, ma trận bus, bộ nhớ và ngoại vi.">Phần cứng</button>
+    </div>
+    <select id="sc" aria-label="Kịch bản"></select>
+    <div class="grp">
+      <button class="btn" id="bBack" data-tip="Lùi lại một bước (một chu kỳ, hoặc một giai đoạn ở mức Giai đoạn).">⏮ Lùi</button>
+      <button class="btn go" id="bRun" data-tip="Chạy hoặc tạm dừng mô phỏng. Phím tắt: Space.">▶ Chạy</button>
+      <button class="btn" id="bFwd" data-tip="Tiến một bước theo mức đã chọn. Phím tắt: →.">⏭ Tới</button>
+    </div>
+    <span class="lbl">Mức:</span>
+    <div class="grp seg" id="lvl">
+      <button class="btn" data-l="cycle" data-tip="Mỗi bước là một chu kỳ điều khiển Tc = 10 ms (một mẫu QBER).">Chu kỳ</button>
+      <button class="btn" data-l="phase" data-tip="Đi vào bên trong một chu kỳ: ngắt timer → nhận khung UART → lượng tử hóa → tra LUT → đếm xác nhận → xuất đèn.">Giai đoạn</button>
+      <button class="btn" data-l="event" data-tip="Nhảy thẳng tới lần chuyển chế độ tiếp theo của bộ điều khiển hysteresis.">Sự kiện</button>
+    </div>
+    <div class="grp seg" id="lvlH" hidden>
+      <button class="btn" data-l="insn" data-tip="Mỗi bước là một lệnh máy Thumb-2 (hoặc một lần vào ngắt).">Lệnh</button>
+      <button class="btn" data-l="irq" data-tip="Nhảy tới lần vào hoặc ra khỏi ngắt kế tiếp (TIM2, DMA).">Ngắt</button>
+      <button class="btn" data-l="tick" data-tip="Nhảy tới đầu chu kỳ 10 ms kế tiếp (lúc vào ngắt TIM2).">Tick 10 ms</button>
+      <button class="btn" data-l="ev" data-tip="Nhảy tới lần GPIO đổi đèn kế tiếp.">Đổi đèn</button>
+    </div>
+    <span class="lbl">Tốc độ</span>
+    <input type="range" id="spd" min="0" max="100" value="62" aria-label="Tốc độ" style="width:120px">
+    <span class="lbl mono" id="spdV">30 bước/s</span>
+    <button class="btn" id="bReset" data-tip="Khởi động lại: cả hai bộ điều khiển về MODE_2 (đỏ) như khi cấp nguồn.">⟲ Reset</button>
+    <details class="menu" style="margin-left:auto">
+      <summary class="btn">⚙ Giao diện ▾</summary>
+      <div class="pop" id="pop"></div>
+    </details>
+  </div>
+  <div class="status">
+    <span class="dot" id="stDot">sẵn sàng</span>
+    <span id="stTxt">Trạng thái ban đầu · MODE_2 (đỏ), chờ mẫu đầu tiên</span>
+    <span>t = <b id="stT">0.00 s</b></span>
+    <span>chu kỳ <b id="stI">0</b> / <b id="stN">3000</b></span>
+    <span class="lbl">LUT 768 B Flash · Tc 10 ms · K_XAU 2 · K_TOT 5 · T_up 85/187 · T_dn 68/167</span>
+  </div>
+</header>
+
+<div class="wrap">
+<main id="main">
+
+<section class="pn s5" id="p-code">
+  <div class="ph"><h2>Chương trình — qkd_app.c / qkd_core.c <small>· dòng đang chạy tô vàng</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="code" id="code"></div>
+  <p class="note">Rút gọn từ firmware của nhóm (firmware/core). Bộ ngưỡng đơn dùng <code>Single_LUT[q]</code> và đổi chế độ ngay, không đếm xác nhận.</p></div>
+</section>
+
+<section class="pn s3" id="p-var">
+  <div class="ph"><h2>Biến & bộ đếm</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb">
+    <div class="big">
+      <div data-tip="Tổng số lần đổi chế độ của bộ so sánh một ngưỡng (5 % và 11 %)."><span>Ngưỡng đơn</span><b id="nS">0</b></div>
+      <div data-tip="Tổng số lần đổi chế độ của bộ LUT + hysteresis + đếm xác nhận."><span>Hysteresis</span><b id="nH">0</b></div>
+      <div class="acc" data-tip="Mức giảm số lần chuyển chế độ = 1 − Hysteresis / Ngưỡng đơn. Mục tiêu đề tài: ≥ 50 %."><span>Giảm</span><b id="nR">—</b></div>
+    </div>
+    <table class="vt"><tbody id="vars"></tbody></table>
+    <div class="tm" id="tm"></div>
+    <p class="note">“Nguy hiểm” = chạy nhanh hơn mức kênh cho phép, so với chế độ lý tưởng ước lượng từ QBER trung bình trượt 25 mẫu.</p>
+  </div>
+</section>
+
+<section class="pn s4" id="p-kit">
+  <div class="ph"><h2>Kit NUCLEO-F411RE & ngoại vi</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb">
+    <div class="kit">
+      <div class="board" data-tip="Kit NUCLEO-F411RE: USART2 (PA2/PA3) đi qua ST-LINK thành cổng COM ảo 115200 8N1; TIM2 tạo nhịp 10 ms; đèn Xanh = PA1, Vàng = PA4, Đỏ = PB0.">
+        <div class="brow"><span class="nm">NUCLEO-F411RE</span><span class="st">ST-LINK V2-1</span></div>
+        <div class="chip">STM32<br>F411RE<br>100 MHz</div>
+        <div class="brow">
+          <span class="ld2" data-tip="LD2 (PA5): nháy theo từng tick 10 ms, dùng làm chân đo thời gian bằng máy hiện sóng."><i id="ld2"></i>LD2</span>
+          <span class="st">B1 = chạy/dừng</span>
+          <button class="b1" id="b1" aria-label="Nút B1: chạy hoặc dừng" data-tip="Nút xanh B1 trên kit: nhấn để chạy/dừng kịch bản (chế độ độc lập không cần PC)."></button>
+        </div>
+      </div>
+      <div>
+        <div class="lights">
+          <div class="tlw" data-tip="Bộ so sánh một ngưỡng (phương án cơ sở): đổi chế độ ngay khi QBER cắt 5 % hoặc 11 %."><div class="tl" id="tlS"><i class="r"></i><i class="y"></i><i class="g"></i></div>Ngưỡng đơn</div>
+          <div class="tlw" data-tip="Bộ điều khiển của đề tài: LUT[3][256] + hysteresis bất đối xứng + đếm xác nhận K_XAU = 2, K_TOT = 5."><div class="tl" id="tlH"><i class="r"></i><i class="y"></i><i class="g"></i></div>Hysteresis</div>
+        </div>
+        <div class="lcd" id="lcd" data-tip="Màn LED hiển thị giá trị lượng tử q_idx và QBER của mẫu vừa nhận.">q_idx ---<br>QBER  --.--%<br>MODE  ĐỎ</div>
+      </div>
+    </div>
+    <div class="inp">
+      <div class="row"><label class="lbl" for="qin">QBER tay</label><input type="range" id="qin" min="0" max="15" step="0.05" value="4.6"><b class="mono" id="qinV">4.60 %</b></div>
+      <div class="row">
+        <label class="chk" data-tip="Cộng nhiễu ngẫu nhiên σ ≈ 0,35 % vào QBER tay để thấy hiện tượng ping-pong quanh ngưỡng."><input type="checkbox" id="noise" checked>Nhiễu</label>
+        <label class="chk" data-tip="Rút cáp UART: không còn khung nào tới MCU. Sau 100 ms không có mẫu, cả hai bộ về ĐỎ (fail-safe)."><input type="checkbox" id="unplug">Rút cáp</label>
+        <button class="btn warn" id="bSpike" data-tip="Tiêm một gai nhiễu: mẫu kế tiếp có QBER = 13,5 % trong đúng 1 chu kỳ.">Gai nhiễu</button>
+        <button class="btn warn" id="bCrc" data-tip="Làm hỏng 1 byte của khung kế tiếp: CRC8 sai, MCU bỏ khung đó.">Khung hỏng CRC</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="pn s7" id="p-lut">
+  <div class="ph"><h2>Bảng tra Hysteresis_LUT[3][256] <small>· hàng = chế độ hiện tại, cột = q_idx, màu = chế độ kế tiếp</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><canvas id="lut" height="200"></canvas>
+  <p class="note">Hàng viền đậm là chế độ hiện tại; vạch đen là q_idx vừa tra. Vùng giữa T_dn và T_up là vùng trễ: tra ra chính chế độ đang ở nên được giữ nguyên. Rê chuột lên bảng để xem từng ô.</p></div>
+</section>
+
+<section class="pn s5" id="p-fsm">
+  <div class="ph"><h2>Máy trạng thái Moore FSM</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><svg class="fsm" id="fsm" viewBox="0 0 470 262" role="img" aria-label="Sơ đồ FSM 3 trạng thái"></svg></div>
+</section>
+
+<section class="pn s12" id="p-time">
+  <div class="ph"><h2>Giản đồ thời gian <small>· nhấp vào giản đồ để quay lại thời điểm đó</small></h2><span class="lbl">Cửa sổ</span><input type="range" id="zoom" min="100" max="3000" step="50" value="600" aria-label="Độ rộng cửa sổ" style="width:120px"><span class="lbl mono" id="zoomV">6.0 s</span><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><canvas id="tim" height="380"></canvas></div>
+</section>
+
+<section class="pn s7" id="p-uart">
+  <div class="ph"><h2>Khung UART 115200 8N1 <small>· SOF A5 | TYPE | SEQ | PAYLOAD | CRC8</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="tw"><table class="t"><thead><tr><th>Tick</th><th>Hướng</th><th>Loại</th><th>Byte</th><th>Nội dung</th></tr></thead><tbody id="frm"></tbody></table></div></div>
+</section>
+
+<section class="pn s5" id="p-log">
+  <div class="ph"><h2>Nhật ký chuyển chế độ</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="tw"><table class="t"><thead><tr><th>t (ms)</th><th>Bộ</th><th>Chuyển</th><th>q</th><th>Lý do</th></tr></thead><tbody id="evl"></tbody></table></div></div>
+</section>
+
+<section class="pn s12" id="p-sys">
+  <div class="ph"><h2>Sơ đồ hệ thống <small>· khối đang làm việc tô vàng, rê chuột để xem giải thích</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb" style="overflow-x:auto"><svg class="sys" id="sys" viewBox="0 0 1060 300" style="min-width:760px" role="img" aria-label="Sơ đồ khối hệ thống QKD-3"></svg></div>
+</section>
+
+</main>
+
+<main id="hwm" class="hw" hidden>
+<section class="pn s7" id="h-src">
+  <div class="ph"><h2>Mã C ↔ mã máy Thumb-2 <small id="hFn"></small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="srcw"><div class="code" id="hC"></div><div class="code" id="hA"></div></div>
+  <p class="note">Firmware biên dịch bằng arm-none-eabi-gcc 13.2 (-O1, Cortex-M4, Thumb-2): 3,9 KB mã. Vàng = lệnh vừa chạy; xanh = lệnh kế tiếp. Rê chuột lên một lệnh để xem giải thích.</p></div>
+</section>
+<section class="pn s5" id="h-cpu">
+  <div class="ph"><h2>Lõi CPU Cortex-M4 <small id="hStep"></small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="regs" id="hR"></div><div class="flg" id="hF"></div>
+  <div class="pipe" id="hP"></div><div class="alu" id="hU" data-tip="Khối thực thi: ALU (cộng, trừ, logic), bộ dịch (barrel shifter), bộ nhân MAC, khối tính địa chỉ (AGU) cho lệnh nạp/ghi."></div>
+  <div class="kv" id="hK2"></div><div class="trc" id="hT"></div>
+  <p class="note">Cortex-M4 không có hàng đợi lệnh như 8086. Nó có ống lệnh 3 tầng (nạp → giải mã → thực thi) và bộ đệm nạp trước 3 word. Rẽ nhánh làm xả ống lệnh và tốn thêm khoảng 2 chu kỳ.</p></div>
+</section>
+<section class="pn s3" id="h-stk">
+  <div class="ph"><h2>Ngăn xếp MSP</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="tw" style="max-height:420px"><table class="t stk"><tbody id="hS"></tbody></table></div><p class="note" id="hSs"></p></div>
+</section>
+<section class="pn s4" id="h-nvic">
+  <div class="ph"><h2>NVIC · ngắt</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><table class="t nv"><thead><tr><th>IRQ</th><th>Nguồn</th><th title="Enabled (ISER)">Bật</th><th title="Pending">Chờ</th><th title="Active">Chạy</th><th title="Priority (IPR >> 4)">Ưu tiên</th></tr></thead><tbody id="hN"></tbody></table>
+  <p class="note" id="hNs"></p>
+  <p class="note">Số ưu tiên nhỏ hơn thì quyền cao hơn: DMA1_Stream6 (1) được phép ngắt lồng vào TIM2 (2). Vào ngắt: phần cứng tự cất 8 thanh ghi; ra ngắt: nạp EXC_RETURN vào PC.</p></div>
+</section>
+<section class="pn s5" id="h-per">
+  <div class="ph"><h2>Ngoại vi STM32F411</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="hwk"><div class="tl" id="tlHW" data-tip="Module đèn nối PA1 (xanh), PA4 (vàng), PB0 (đỏ): đọc trực tiếp từ thanh ghi GPIO_ODR của bộ giả lập."><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <label class="chk" data-tip="Ngừng gửi khung SAMPLE: MCU vẫn ngắt TIM2 mỗi 10 ms nhưng FIFO rỗng."><input type="checkbox" id="hUnplug">Rút cáp</label>
+    <button class="btn warn" id="hSpike" data-tip="Khung SAMPLE kế tiếp mang QBER 13,5 %.">Gai nhiễu</button>
+    <button class="btn warn" id="hCrc" data-tip="Làm hỏng 1 byte trong khung SAMPLE kế tiếp.">Khung hỏng CRC</button></div>
+  <div class="tw" style="max-height:430px" id="hPer"></div></div>
+</section>
+<section class="pn s7" id="h-bus">
+  <div class="ph"><h2>Ma trận bus AHB <small>· đường đang có truy cập tô cam</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div style="overflow-x:auto"><svg class="bus" id="hB" viewBox="0 0 665 330" role="img" aria-label="Ma trận bus của STM32F411"></svg></div>
+  <div class="tw" style="max-height:200px"><table class="t"><thead><tr><th>Đường</th><th>R/W</th><th>Địa chỉ</th><th>Là gì</th><th>Giá trị</th><th>Ghi chú</th></tr></thead><tbody id="hBt"></tbody></table></div>
+  <p class="note" id="hBs"></p></div>
+</section>
+<section class="pn s5" id="h-mem">
+  <div class="ph"><h2>Bộ nhớ Flash · SRAM</h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><select id="hMv" aria-label="Vùng nhớ" style="width:100%;margin-bottom:8px"></select><div class="memb" id="hM"></div></div>
+</section>
+<section class="pn s5" id="h-line">
+  <div class="ph"><h2>UART trên dây <small>· từng byte, 86,8 µs/byte</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><div class="tw" style="max-height:440px" id="hL"></div></div>
+</section>
+<section class="pn s7" id="h-tick">
+  <div class="ph"><h2>Mỗi chu kỳ 10 ms <small>· 200 tick gần nhất, rê chuột để xem từng tick</small></h2><button data-f="-">A−</button><button data-f="+">A+</button><button data-x>×</button></div>
+  <div class="pb"><canvas id="hK" height="170"></canvas><p id="hKs"></p>
+  <p class="note">Mỗi tick CPU chỉ thức khoảng 30 µs (≈ 2 000 lệnh, phần lớn là tính CRC8 cho khung LOG), còn lại ngủ ở WFI. Số chu kỳ là ước lượng theo bảng thời gian lệnh của Cortex-M4 cộng wait state Flash.</p></div>
+</section>
+</main>
+
+<aside>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-t="t1">Giải thích</button>
+    <button role="tab" aria-selected="false" data-t="t2">Hướng dẫn</button>
+    <button role="tab" aria-selected="false" data-t="t3">Giới thiệu</button>
+    <button role="tab" aria-selected="false" data-t="t4">Góp ý</button>
+  </div>
+  <div id="t1">
+    <div class="sec"><h3>THÔNG BÁO</h3><p id="msg" class="ok">✔ Đã nạp 7 kịch bản × 3000 mẫu từ repo của nhóm. LUT sinh từ T_up = 85/187, T_dn = 68/167.</p></div>
+    <div class="sec hov"><h3>ĐANG CHỈ CHUỘT</h3><p id="hov">Di chuột lên dòng code, ô LUT, đèn, khối trong sơ đồ… để xem giải thích ở đây.</p></div>
+    <div class="sec"><h3>BƯỚC VỪA THỰC HIỆN</h3><p id="phT" style="font-weight:700;color:#c2410c">—</p><p id="phD">Chưa thực hiện chu kỳ nào. Chọn mức (Chu kỳ / Giai đoạn / Sự kiện) rồi nhấn ⏭ Tới hoặc ▶ Chạy.</p></div>
+    <div class="sec"><h3 id="nxH">MẪU KẾ TIẾP</h3><p id="nx">—</p></div>
+  </div>
+  <div id="t2" class="tp" hidden>
+    <h4>Chạy nhanh</h4>
+    <ul><li>Chọn kịch bản S1–S7 (dữ liệu thật từ <code>ket_qua/kich_ban/*.bin</code>) hoặc “Tay”.</li>
+    <li><b>▶ Chạy</b> (phím Space) chạy liên tục; <b>⏭ Tới</b> (→) đi một bước; <b>⏮ Lùi</b> (←) quay lại.</li>
+    <li>Thanh <b>Tốc độ</b>: 100 bước/s là đúng thời gian thực (Tc = 10 ms).</li></ul>
+    <h4>Ba mức bước</h4>
+    <ul><li><b>Chu kỳ</b>: mỗi bước là một mẫu QBER, một lần tra LUT.</li>
+    <li><b>Giai đoạn</b>: đi qua 6 giai đoạn của một chu kỳ, dòng code và khối phần cứng tương ứng được tô vàng.</li>
+    <li><b>Sự kiện</b>: nhảy tới lần đổi đèn kế tiếp của bộ hysteresis.</li></ul>
+    <h4>Tiêm lỗi</h4>
+    <ul><li><b>Rút cáp</b>: FIFO rỗng, gọi <code>qkd_core_hold()</code>; sau 100 ms về ĐỎ.</li>
+    <li><b>Gai nhiễu</b>: một mẫu 13,5 %. Ngưỡng đơn nhảy đỏ; hysteresis cũng vào đỏ ngay vì ≥ 11 % là ngưỡng an toàn.</li>
+    <li><b>Khung hỏng CRC</b>: khung bị loại, chu kỳ đó coi như mất mẫu.</li></ul>
+    <h4>Tab Phần cứng</h4>
+    <ul><li>Chạy <b>mã máy thật</b> của firmware (biên dịch từ code của nhóm) trên bộ giả lập lõi Cortex-M4 và ngoại vi STM32F411: TIM2, USART2, DMA1, GPIO, NVIC, DWT, bộ đệm ART của Flash.</li>
+    <li>Mức <b>Lệnh</b>: từng lệnh Thumb-2. <b>Ngắt</b>: tới lần vào/ra ngắt kế tiếp. <b>Tick 10 ms</b>: tới đầu chu kỳ sau. <b>Đổi đèn</b>: tới lần GPIO đổi đèn.</li>
+    <li>Thanh Tốc độ ở tab này tính bằng <b>lệnh/s</b>; khoảng 190 000 lệnh/s là đúng thời gian thực.</li>
+    <li>Ô vàng: thanh ghi vừa đổi, byte vừa đọc/ghi, dòng ngăn xếp vừa cất. Đường cam trên ma trận bus: đường vừa có truy cập.</li>
+    <li>⏮ Lùi khôi phục ảnh chụp trạng thái gần nhất rồi chạy lại, nên lùi rồi tới lại sẽ thấy đúng như cũ.</li></ul>
+    <h4>Bảng</h4>
+    <p>Mỗi bảng có <kbd>A−</kbd> <kbd>A+</kbd> đổi cỡ chữ và <kbd>×</kbd> để ẩn. Bật lại trong <b>⚙ Giao diện</b>. Trình duyệt nhớ lựa chọn của bạn.</p>
+  </div>
+  <div id="t3" class="tp" hidden>
+    <h4>Đề tài</h4>
+    <p><b>QKD-3</b> — Bộ điều khiển thích nghi theo bảng tra (LUT) với trễ bất đối xứng (hysteresis). Lớp 176032, Nhóm 2, CTTT Điện tử K69, Khoa Điện tử – Viễn thông.</p>
+    <p>Sinh viên: Lê Nguyễn Anh Đức, Hoàng Thương Huyền, Nguyễn Thành Vinh. GVHD: TS. Hàn Huy Dũng.</p>
+    <h4>Thông số đã chốt</h4>
+    <ul><li>QBER 0–15 % lượng tử hóa 8 bit: <code>q = min(255, (QBER×100·255 + 750)/1500)</code>, ≈ 0,059 %/mức.</li>
+    <li>3 chế độ: Xanh &lt; 5 %, Vàng 5–11 %, Đỏ ≥ 11 % (ngưỡng Shor-Preskill, ngắt kênh).</li>
+    <li>T_up = 85 (5 %), 187 (11 %); T_dn = 68 (4,00 %), 167 (9,82 %): vùng trễ = 20 % độ rộng vùng dưới.</li>
+    <li>Đếm xác nhận: xấu đi K_XAU = 2 (20 ms), vào Đỏ ngay; tốt lên K_TOT = 5 (50 ms), mỗi lần một bậc.</li>
+    <li>Khởi động ở Đỏ (fail-safe); mất mẫu ≥ 100 ms → Đỏ.</li>
+    <li>Kết quả mô phỏng của nhóm: giảm 80–99,8 % số lần chuyển, thời gian nguy hiểm từ ~35 % xuống &lt; 0,7 %.</li></ul>
+    <h4>Mã nguồn</h4>
+    <p><a href="https://github.com/Thanh-v/Project-Mircoprocessor">github.com/Thanh-v/Project-Mircoprocessor</a></p>
+    <p class="note">Thuật toán trên trang này chép từ <code>qkd_core.c</code>; với 7 kịch bản, chuỗi chế độ khớp từng mẫu với bản C.</p>
+    <h4>Tab Phần cứng làm gì</h4>
+    <p>Lõi thuật toán của nhóm (<code>qkd_core.c</code>, <code>qkd_app.c</code>, <code>qkd_proto.c</code>, <code>lut3.h</code>) được giữ nguyên. Phần <code>main.c</code> viết lại ở mức thanh ghi, không dùng HAL, theo đúng cấu trúc của <code>app_stm32.c</code>: USART2 nhận/gửi bằng DMA, TIM2 10 ms, đèn PA1/PA4/PB0. Bỏ qua bước cấu hình PLL; bộ giả lập coi xung nhịp là 100 MHz ngay từ đầu.</p>
+    <p class="note">Đã kiểm tra: chạy 7 kịch bản × 3000 mẫu trên bộ giả lập, giải mã các khung LOG mà firmware gửi ra. Chế độ ở từng tick khớp 100 % với bản C và không có khung nào lỗi CRC. Số chu kỳ chỉ là ước lượng theo bảng thời gian lệnh của Cortex-M4 cộng wait state Flash, không chính xác tới từng chu kỳ như chip thật.</p>
+  </div>
+  <div id="t4" class="tp" hidden>
+    <h4>Góp ý</h4>
+    <p>Gửi góp ý, báo lỗi hoặc đề xuất kịch bản mới qua mục Issues của repo:</p>
+    <p><a href="https://github.com/Thanh-v/Project-Mircoprocessor/issues">github.com/Thanh-v/Project-Mircoprocessor/issues</a></p>
+    <p>Khi báo lỗi, ghi kèm kịch bản, chu kỳ (số ở thanh trạng thái) và mức bước đang dùng.</p>
+  </div>
+</aside>
+</div>
+
+<script src="data.js"></script>
+<script src="fwdata.js"></script>
+<script src="emu.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const N=3000,TC=10,KX=2,KT=5,NM=['XANH','VÀNG','ĐỎ'],NMs=['Xanh','Vàng','Đỏ'];
+const SC=[['S1_on_dinh','S1 · Kênh tốt ổn định, QBER 1 %'],['S2_quanh_5','S2 · Dao động quanh 5 % (xanh|vàng)'],['S3_quanh_11','S3 · Dao động quanh 11 % (vàng|đỏ)'],['S4_xau_roi_hoi','S4 · Xấu dần 1 → 13 % rồi hồi phục'],['S5_dot_bien','S5 · Bước nhảy 1 → 8 → 13 → 3 %'],['S6_nhieu_manh','S6 · Nhiễu loạn vừa, QBER 3,5 %'],['S7_mat_tin_hieu','S7 · Mất tín hiệu giữa chừng (QBER vọt 50 %)'],['TAY','Tay · Kéo thanh QBER, có nhiễu']];
+const DATA={};
+for(const[k]of SC)if(typeof BIN!=='undefined'&&BIN[k]){const s=atob(BIN[k]),a=new Uint16Array(s.length/2);for(let i=0;i<a.length;i++)a[i]=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;DATA[k]=a}
+const IDEAL={};
+for(const k in DATA){const d=DATA[k],o=new Uint8Array(N);for(let i=0;i<N;i++){let s=0,c=0;for(let j=i-12;j<=i+12;j++)if(j>=0&&j<N){s+=d[j];c++}const a=s/c/100;o[i]=(a>=5)+(a>=11)}IDEAL[k]=o}
+
+/* ---- lõi thuật toán, chép từ qkd_core.c ---- */
+const quant=x=>Math.min(255,Math.floor((x*255+750)/1500));
+const LUT=[0,1,2].map(m=>Array.from({length:256},(_,q)=>m===0?(q<85?0:q<187?1:2):m===1?(q<=68?0:q<187?1:2):(q<=167?1:2)));
+const SGL=Array.from({length:256},(_,q)=>q<85?0:q<187?1:2);
+const newCore=ctrl=>({ctrl,mode:2,cb:0,cw:0,fs:1,miss:0,n:0});
+const setM=(c,m)=>{if(m===c.mode)return 0;c.mode=m;c.n++;return 1};
+function step(c,q){
+  c.miss=0;c.fs=0;const from=c.mode;
+  if(c.ctrl===0){c.cb=c.cw=0;const m=SGL[q];return{sw:setM(c,m),cand:m,from,L:[],why:m!==from?`q_idx=${q} cắt ngưỡng đơn → đổi ngay ${NM[from]}→${NM[m]}`:`giữ ${NM[from]}`}}
+  const cand=LUT[from][q];
+  if(cand>from){c.cb=0;
+    if(cand===2||++c.cw>=KX){c.cw=0;const sw=setM(c,cand);return{sw,cand,from,L:[15,16,17,18,19,20,21],why:cand===2?`LUT[${NM[from]}][${q}] = ĐỎ: q_idx ≥ 187 (11 %) → vào ĐỎ ngay, không chờ đếm.`:`cnt_worse đạt ${KX}/${KX} → chuyển ${NM[from]} → ${NM[cand]} (kênh xấu đi đã được xác nhận 20 ms).`}}
+    return{sw:0,cand,from,L:[15,16,17,18,19,23],why:`LUT cho ứng viên ${NM[cand]} nhưng cnt_worse = ${c.cw}/${KX}: chờ thêm để chắc đây không phải gai nhiễu.`}}
+  if(cand<from){c.cw=0;
+    if(++c.cb>=KT){c.cb=0;const sw=setM(c,cand);return{sw,cand,from,L:[15,16,17,25,26,27,28,29],why:`cnt_better đạt ${KT}/${KT} → nâng một bậc ${NM[from]} → ${NM[cand]} (kênh tốt lên ổn định 50 ms).`}}
+    return{sw:0,cand,from,L:[15,16,17,25,26,27,31],why:`LUT cho ứng viên ${NM[cand]} (tốt hơn) nhưng cnt_better = ${c.cb}/${KT}: hồi phục phải chờ lâu hơn.`}}
+  c.cb=c.cw=0;return{sw:0,cand,from,L:[15,16,17,25,33,34],why:`LUT[${NM[from]}][${q}] = ${NM[from]}: q_idx nằm trong vùng của chế độ hiện tại (hoặc vùng trễ) → giữ nguyên, xóa bộ đếm.`}
+}
+function hold(c){
+  const from=c.mode;if(c.miss<65535)c.miss++;c.cb=c.cw=0;
+  if(c.miss*TC>=100){c.fs=1;return{sw:setM(c,2),cand:2,from,L:[37,38,39,40],why:`Mất mẫu ${c.miss*TC} ms ≥ 100 ms → fail-safe về ĐỎ.`}}
+  return{sw:0,cand:from,from,L:[37,38,39,41],why:`Không có mẫu (${c.miss*TC} ms liên tiếp) → giữ ${NM[from]}, xóa bộ đếm.`}
+}
+const crc8=b=>{let c=0;for(const x of b){c^=x;for(let i=0;i<8;i++)c=c&128?((c<<1)^7)&255:(c<<1)&255}return c};
+const frame=(t,seq,pl)=>{const f=[0xA5,t,seq&255,seq>>8&255,...pl];f.push(crc8(f.slice(1)));return f};
+
+/* ---- mã nguồn hiển thị ---- */
+const CODE=[
+'void TIM2_IRQHandler(void) { tick_flag = 1; }   // mỗi Tc = 10 ms','',
+'void qkd_app_tick(qkd_app_t *a) {',
+'  if (a->tail != a->head) {                  // FIFO có mẫu?',
+'    s = a->fifo[a->tail++];                  // mẫu từ khung UART',
+'    q = qkd_quantize(s.qx100);               // QBER×100 → q_idx',
+'    sw = qkd_core_step(&a->core, q);',
+'  } else {',
+'    sw = qkd_core_hold(&a->core);            // không có mẫu',
+'  }',
+'  if (sw) set_mode_out(a->core.mode);        // đổi đèn',
+'  send_frame(QKD_T_LOG, a->tick++, log, 8);  // LOG về PC',
+'}','',
+'uint8_t qkd_core_step(qkd_core_t *c, uint8_t q) {',
+'  cand = Hysteresis_LUT[c->mode][q];         // lớp 1: trễ biên độ',
+'  if (cand > c->mode) {                      // kênh xấu đi',
+'    c->cnt_better = 0;',
+'    if (cand == MODE_2 || ++c->cnt_worse >= K_XAU) {',
+'      c->cnt_worse = 0;',
+'      return set_mode(c, cand);              // đỏ: ngay lập tức',
+'    }',
+'    return 0;                                // chờ xác nhận',
+'  }',
+'  if (cand < c->mode) {                      // kênh tốt lên',
+'    c->cnt_worse = 0;',
+'    if (++c->cnt_better >= K_TOT) {',
+'      c->cnt_better = 0;',
+'      return set_mode(c, cand);              // lên 1 bậc',
+'    }',
+'    return 0;                                // chờ xác nhận',
+'  }',
+'  c->cnt_better = c->cnt_worse = 0;          // trong vùng trễ',
+'  return 0;                                  // giữ nguyên',
+'}','',
+'uint8_t qkd_core_hold(qkd_core_t *c) {',
+'  c->miss_run++; c->cnt_better = c->cnt_worse = 0;',
+'  if (c->miss_run * Tc >= 100)               // mất mẫu ≥ 100 ms',
+'    return set_mode(c, MODE_2);              // fail-safe: đỏ',
+'  return 0;',
+'}'];
+const TIPS={1:'Ngắt TIM2: PSC = 9999, ARR = 99 với f = 100 MHz → tràn mỗi 10 ms. ISR chỉ bật cờ, việc nặng làm ở vòng lặp chính.',4:'FIFO 16 phần tử (ring buffer lock-free): ISR UART ghi head, vòng lặp chính đọc tail.',6:'Lượng tử hóa toàn số nguyên: q = min(255, (x·255 + 750) / 1500), x = QBER×100.',9:'Không có mẫu trong chu kỳ này → qkd_core_hold().',11:'set_mode_out() bật đúng 1 trong 3 đèn: Xanh PA1, Vàng PA4, Đỏ PB0.',12:'Khung LOG 0x82, 8 byte: sample_seq, q_idx, flags, cnt (xấu<<4|tốt), err, cycles.',16:'Lớp 1 (trễ biên độ): một phép đọc mảng const trong Flash, O(1). Bảng 3 × 256 = 768 byte.',19:'Bất đối xứng: vào ĐỎ (≥ 11 %) không cần đếm; xấu đi khác cần 2 chu kỳ liên tiếp.',27:'Tốt lên cần 5 chu kỳ liên tiếp (50 ms) và LUT chỉ cho lên 1 bậc mỗi lần.',33:'Vùng trễ: tra LUT ra chính chế độ đang ở → giữ nguyên.',39:'Fail-safe: miss_run × Tc ≥ 100 ms.'};
+const hlC=s=>{const esc=s.replace(/&/g,'&amp;').replace(/</g,'&lt;');const i=esc.indexOf('//');const a=i<0?esc:esc.slice(0,i),b=i<0?'':esc.slice(i);return a.replace(/\b(void|uint8_t|if|else|return|qkd_app_t|qkd_core_t)\b/g,'<span class="k">$1</span>').replace(/\b(\d+|MODE_2|K_XAU|K_TOT|QKD_T_LOG)\b/g,'<span class="n">$1</span>')+(b?`<span class="cm">${b}</span>`:'')};
+$('code').innerHTML=CODE.map((l,i)=>`<div id="ln${i+1}"${TIPS[i+1]?` data-tip="${TIPS[i+1]}"`:''}><span>${i+1}</span><span>${hlC(l)||' '}</span></div>`).join('');
+
+/* ---- trạng thái ---- */
+let TAB='alg',sc='S4_xau_roi_hoi',level='cycle',running=false,pend=null,lastRes=null,hoverQ=null;
+let S,SN,T,EV,FR;
+function reset(){
+  S={i:0,cS:newCore(0),cH:newCore(1),crc:0,missing:0,dS:0,dH:0,dc:0,spike:false,crcBad:false};
+  SN=[];T={qb:[],q:[],mS:[],mH:[],cw:[],cb:[],rx:[],id:[]};EV=[];FR=[];pend=null;lastRes=null;
+  $('phT').textContent='—';$('phD').textContent='Đã khởi động lại: cả hai bộ ở MODE_2 (ĐỎ), chờ mẫu đầu tiên — nguyên tắc fail-safe.';
+}
+const gauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+const src=i=>sc==='TAY'?null:DATA[sc][i]/100;
+function compute(){
+  const i=S.i;if(sc!=='TAY'&&i>=N)return null;
+  const cS={...S.cS},cH={...S.cH},seq=i&65535;
+  let qb=null,x=null,q=null,rx=0,fr=null;
+  if(!$('unplug').checked){
+    qb=sc==='TAY'?Math.max(0,+$('qin').value+($('noise').checked?gauss()*0.35:0)):src(i);
+    if(S.spike)qb=13.5;
+    x=Math.min(10000,Math.round(qb*100));fr=frame(1,seq,[x&255,x>>8]);
+    if(S.crcBad){fr[4]^=0x5A;rx=2}else rx=1;
+  }
+  const ideal=sc==='TAY'?(+$('qin').value>=5)+(+$('qin').value>=11):IDEAL[sc][i];
+  let rS,rH;
+  if(rx===1){q=quant(x);rS=step(cS,q);rH=step(cH,q)}else{rS=hold(cS);rH=hold(cH)}
+  const flags=(cH.mode&7)|(rH.sw?8:0)|(rx!==1?16:0)|32|(cH.fs?64:0);
+  const lg=frame(0x82,i&65535,[rx===1?seq&255:255,rx===1?seq>>8:255,q??0,flags,cH.cw<<4|cH.cb,rx===2?1:0,0,0]);
+  const ph=[{t:'1 · Ngắt TIM2 (10 ms)',L:[1],b:'tim',d:`Timer TIM2 tràn → tick_flag = 1. Vòng lặp chính gọi qkd_app_tick() lần thứ ${i+1} (t = ${(i*TC/1000).toFixed(2)} s).`}];
+  if(rx===1)ph.push({t:'2 · UART nhận khung SAMPLE',L:[3,4,5],b:'uart',d:`Khung ${hex(fr)}: CRC8 đúng → mẫu QBER = ${qb.toFixed(2)} % (x100 = ${x}) đã vào FIFO, giờ được lấy ra.`});
+  else if(rx===2)ph.push({t:'2 · Khung hỏng CRC',L:[3,4,8,9],b:'uart',d:`Khung ${hex(fr)} có CRC8 sai → bộ tách khung bỏ đi (crc_err++). FIFO rỗng → coi như mất mẫu.`});
+  else ph.push({t:'2 · FIFO rỗng (rút cáp)',L:[3,4,8,9],b:'uart',d:'Không có khung nào tới cổng USART2 → gọi qkd_core_hold().'});
+  if(q!==null){ph.push({t:'3 · Lượng tử hóa',L:[6],b:'q',d:`q_idx = min(255, (${x}·255 + 750) / 1500) = ${q}  (≈ ${(q*15/255).toFixed(2)} %).`});
+    ph.push({t:'4 · Tra bảng LUT',L:[7,15,16],b:'lut',d:`cand = Hysteresis_LUT[${NM[rH.from]}][${q}] = ${NM[rH.cand]}. Song song, ngưỡng đơn tra Single_LUT[${q}] = ${NM[rS.cand]}.`})}
+  ph.push({t:q!==null?'5 · Đếm xác nhận & quyết định':'3 · Giữ chế độ / fail-safe',L:rH.L,b:'fsm',d:rH.why});
+  ph.push({t:(q!==null?'6':'4')+' · Xuất đèn & gửi LOG',L:[11,12],b:'out',d:(rH.sw?`Đổi đèn ${NM[rH.from]} → ${NM[cH.mode]} (GPIO). `:'Đèn hysteresis giữ nguyên. ')+(rS.sw?`Đèn ngưỡng đơn đổi ${NM[rS.from]} → ${NM[cS.mode]}. `:'')+`Gửi khung LOG ${hex(lg)} về PC.`});
+  return{i,qb,x,q,rx,fr,lg,cS,cH,rS,rH,ph,ideal};
+}
+const hex=b=>b.map(v=>v.toString(16).toUpperCase().padStart(2,'0')).join(' ');
+function commit(r){
+  SN.push({i:S.i,cS:{...S.cS},cH:{...S.cH},crc:S.crc,missing:S.missing,dS:S.dS,dH:S.dH,dc:S.dc,last:lastRes});
+  S.cS=r.cS;S.cH=r.cH;S.i++;S.spike=false;S.crcBad=false;
+  if(r.rx===2)S.crc++;if(r.rx!==1)S.missing++;
+  if(r.i>=25){S.dc++;S.dS+=r.cS.mode<r.ideal;S.dH+=r.cH.mode<r.ideal}
+  T.qb.push(r.qb);T.q.push(r.q);T.mS.push(r.cS.mode);T.mH.push(r.cH.mode);T.cw.push(r.cH.cw);T.cb.push(r.cH.cb);T.rx.push(r.rx);T.id.push(r.ideal);
+  if(r.fr)FR.push({k:r.i,d:'RX',t:'SAMPLE 0x01',f:r.fr,bad:r.rx===2,n:r.rx===2?'CRC sai → bỏ':`QBER ${r.qb.toFixed(2)} %`});
+  FR.push({k:r.i,d:'TX',t:'LOG 0x82',f:r.lg,n:`q=${r.q??'—'} · ${NM[r.cH.mode]}${r.rH.sw?' · ĐỔI':''}${r.rx!==1?' · HOLD':''}`});
+  if(FR.length>400)FR.splice(0,FR.length-400);
+  for(const[w,rr,c]of[['Ngưỡng đơn',r.rS,r.cS],['Hysteresis',r.rH,r.cH]])if(rr.sw)EV.push({k:r.i,w,a:rr.from,b:c.mode,q:r.q,y:w==='Ngưỡng đơn'?(r.q===null?'mất mẫu ≥ 100 ms':'cắt ngưỡng đơn'):rr.why});
+  if(EV.length>800)EV.splice(0,EV.length-800);
+  lastRes=r;
+}
+function back(){
+  if(pend){pend=null;return true}
+  const s=SN.pop();if(!s)return false;
+  Object.assign(S,{i:s.i,cS:s.cS,cH:s.cH,crc:s.crc,missing:s.missing,dS:s.dS,dH:s.dH,dc:s.dc});lastRes=s.last;
+  for(const k in T)T[k].length=s.i;
+  while(EV.length&&EV[EV.length-1].k>=s.i)EV.pop();
+  while(FR.length&&FR[FR.length-1].k>=s.i)FR.pop();
+  return true;
+}
+function fwd(){ // một bước theo mức; trả false nếu hết
+  if(level==='phase'){
+    if(!pend){const r=compute();if(!r)return false;pend={r,k:0}}else pend.k++;
+    if(pend.k>=pend.r.ph.length-1){commit(pend.r);pend.k=pend.r.ph.length-1;const p=pend;pend=null;return{done:p}}
+    return true;
+  }
+  const r=compute();if(!r)return false;commit(r);
+  if(level==='event'&&!r.rH.sw)return'cont';
+  return true;
+}
+function fwdEvent(){for(let n=0;n<4000;n++){const v=fwd();if(v!=='cont')return v}return true}
+
+/* ---- vẽ ---- */
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const cssv=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color};
+const MC=()=>[cssv('--G'),cssv('--Y'),cssv('--R')];
+function rLights(){
+  const set=(id,m)=>[...$(id).children].forEach((e,j)=>e.classList.toggle('on',(2-j)===m));
+  set('tlS',S.cS.mode);set('tlH',S.cH.mode);
+  const r=lastRes;
+  $('lcd').innerHTML=r&&r.q!==null?`q_idx ${String(r.q).padStart(3,'0')}<br>QBER  ${r.qb.toFixed(2).padStart(5,' ')}%<br>MODE  ${NM[S.cH.mode]}`:`q_idx ---<br>QBER  --.--%<br>MODE  ${NM[S.cH.mode]}${S.cH.fs&&S.i?' (mất mẫu)':''}`;
+  $('ld2').classList.toggle('on',S.i%2===1);
+}
+function rVars(){
+  const c=S.cH,r=lastRes,m=(v,k)=>`<span class="meter">${Array.from({length:k},(_,j)=>`<i class="${j<v?'on':''}"></i>`).join('')}</span>`;
+  const rows=[['mode',`<span class="chipm m${c.mode}">${c.mode} · ${NMs[c.mode]}</span>`,'Chế độ hiện tại của bộ hysteresis, cũng là chỉ số hàng khi tra LUT.'],
+  ['q_idx',r&&r.q!==null?r.q:'—','Giá trị QBER đã lượng tử hóa 8 bit, chỉ số cột khi tra LUT.'],
+  ['cand',r&&r.q!==null?NM[r.rH.cand]:'—','Ứng viên chế độ kế tiếp đọc từ Hysteresis_LUT[mode][q_idx].'],
+  ['cnt_worse',m(c.cw,KX),'Bộ đếm xác nhận khi kênh xấu đi; đủ K_XAU = 2 mới chuyển (trừ vào ĐỎ: chuyển ngay).'],
+  ['cnt_better',m(c.cb,KT),'Bộ đếm xác nhận khi kênh tốt lên; đủ K_TOT = 5 mới nâng 1 bậc.'],
+  ['miss_run',`${c.miss} (${c.miss*TC} ms)`,'Số chu kỳ liên tiếp không có mẫu; ≥ 100 ms thì về ĐỎ.'],
+  ['failsafe',c.fs,'1 nếu đang ở ĐỎ vì chưa có mẫu hoặc mất dữ liệu.'],
+  ['crc_err',S.crc,'Số khung UART bị loại vì sai CRC8.'],
+  ['missing',S.missing,'Số chu kỳ FIFO rỗng (mất mẫu).'],
+  ['nguy hiểm',S.dc?`${(100*S.dS/S.dc).toFixed(1)} → ${(100*S.dH/S.dc).toFixed(1)} %`:'—','% thời gian chạy nhanh hơn mức kênh cho phép: ngưỡng đơn → hysteresis.']];
+  $('vars').innerHTML=rows.map(([a,b,t])=>`<tr data-tip="${t}"><td>${a}</td><td>${b}</td></tr>`).join('');
+  $('nS').textContent=S.cS.n;$('nH').textContent=S.cH.n;
+  $('nR').textContent=S.cS.n>1?`${(100*(1-S.cH.n/S.cS.n)).toFixed(1)} %`:'—';
+  const tb=a=>{const n=a.length||1,c=[0,0,0];for(const v of a)c[v]++;const col=MC();return`<div class="tmb">${c.map((v,j)=>`<i style="width:${100*v/n}%;background:${col[j]}" title="${NMs[j]} ${(100*v/n).toFixed(1)} %"></i>`).join('')}</div>`};
+  $('tm').innerHTML=`<span>Ngưỡng đơn</span>${tb(T.mS)}<span>Hysteresis</span>${tb(T.mH)}`;
+}
+function rCode(){
+  const p=pend?pend.r.ph[pend.k]:(lastRes?lastRes.ph[lastRes.ph.length-1]:null);
+  const path=new Set(pend?pend.r.ph.slice(0,pend.k+1).flatMap(x=>x.L):lastRes?lastRes.ph.flatMap(x=>x.L):[]);
+  const cur=p?(p.b==='fsm'?p.L[p.L.length-1]:p.L[p.L.length-1]):0;
+  for(let i=1;i<=CODE.length;i++){const e=$('ln'+i);e.className=i===cur?'c':path.has(i)?'p':''}
+  if(running&&level!=='phase')return;
+  const ce=$('ln'+cur);if(ce){const box=$('code'),t=ce.offsetTop-box.offsetTop;if(t<box.scrollTop||t>box.scrollTop+box.clientHeight-30)box.scrollTop=t-60}
+}
+function rSide(){
+  const p=pend?pend.r.ph[pend.k]:(lastRes?lastRes.ph[lastRes.ph.length-1]:null);
+  if(p){$('phT').textContent=pend?`${p.t}  (${pend.k+1}/${pend.r.ph.length})`:`Chu kỳ ${S.i} · ${p.t}`;$('phD').textContent=p.d}
+  if(!pend&&lastRes&&level!=='phase'){$('phD').textContent=lastRes.rH.why+(lastRes.rS.sw?` Ngưỡng đơn: ${NM[lastRes.rS.from]} → ${NM[lastRes.cS.mode]}.`:'')}
+  const i=pend?pend.r.i+1:S.i;
+  if(sc!=='TAY'&&i>=N)$('nx').textContent='Hết kịch bản (3000 mẫu = 30 s). Nhấn ⟲ Reset hoặc chọn kịch bản khác.';
+  else if($('unplug').checked)$('nx').textContent='Cáp đang rút: sẽ không có khung nào tới MCU.';
+  else{const v=sc==='TAY'?+$('qin').value:src(i);$('nx').textContent=`Chu kỳ ${i+1}: QBER ${sc==='TAY'?'≈ ':''}${v.toFixed(2)} % → q_idx ${sc==='TAY'?'≈ ':''}${quant(Math.round(v*100))}${S.spike?' · sẽ bị thay bằng gai 13,5 %':''}${S.crcBad?' · khung sẽ hỏng CRC':''}`}
+}
+function rStatus(){
+  const end=sc!=='TAY'&&S.i>=N;
+  $('stDot').textContent=running?'đang chạy':end?'hết kịch bản':S.i?'tạm dừng':'sẵn sàng';
+  $('stDot').style.color=running?'var(--G)':end?'var(--R)':'var(--ac)';
+  $('stT').textContent=(S.i*TC/1000).toFixed(2)+' s';$('stI').textContent=S.i;$('stN').textContent=sc==='TAY'?'∞':N;
+  const p=pend?pend.r.ph[pend.k]:null;
+  $('stTxt').textContent=p?`Giai đoạn ${p.t}`:lastRes?`Hysteresis ${NM[S.cH.mode]} · ngưỡng đơn ${NM[S.cS.mode]} · q_idx ${lastRes.q??'—'}`:'Trạng thái ban đầu · MODE_2 (đỏ), chờ mẫu đầu tiên';
+  $('bRun').textContent=running?'⏸ Dừng':'▶ Chạy';$('bRun').classList.toggle('on',running);
+}
+function rTables(){
+  $('frm').innerHTML=FR.slice(-16).reverse().map(f=>{const h=f.f.map((v,j)=>{const s=v.toString(16).toUpperCase().padStart(2,'0');return j===f.f.length-1?`<span class="${f.bad?'bad':'crc'}">${s}</span>`:s}).join(' ');return`<tr><td>${f.k}</td><td>${f.d==='RX'?'PC → MCU':'MCU → PC'}</td><td>${f.t}</td><td class="hex">${h}</td><td>${f.n}</td></tr>`}).join('')||'<tr><td colspan="5">Chưa có khung nào.</td></tr>';
+  $('evl').innerHTML=EV.slice(-60).reverse().map(e=>`<tr><td class="mono">${e.k*TC}</td><td>${e.w}</td><td><span class="chipm m${e.a}">${NMs[e.a]}</span> → <span class="chipm m${e.b}">${NMs[e.b]}</span></td><td class="mono">${e.q??'—'}</td><td>${e.y}</td></tr>`).join('')||'<tr><td colspan="5">Chưa có lần chuyển nào.</td></tr>';
+}
+function fitCanvas(cv,h){const w=cv.clientWidth,d=devicePixelRatio||1;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d);cv.style.height=h+'px'}const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return[x,w,h]}
+function rLut(){
+  const cv=$('lut'),[x,w,h]=fitCanvas(cv,200),L=56,top=22,rh=36,cw=(w-L-8)/256,col=MC(),ink=cssv('--ink'),mut=cssv('--mut'),ln=cssv('--ln');
+  x.clearRect(0,0,w,h);x.font='12px Inter,sans-serif';
+  for(let m=0;m<3;m++){for(let q=0;q<256;q++){x.fillStyle=col[LUT[m][q]];x.globalAlpha=LUT[m][q]===m?.38:.85;x.fillRect(L+q*cw,top+m*rh,Math.ceil(cw),rh-4)}
+    x.globalAlpha=1;x.fillStyle=ink;x.fillText('S'+m+' '+NMs[m],4,top+m*rh+21)}
+  const p=pend?(pend.k>=3?pend.r:null):lastRes,cm=pend?pend.r.rH.from:(lastRes?lastRes.rH.from:S.cH.mode);
+  x.strokeStyle=ink;x.lineWidth=2.5;x.strokeRect(L-1,top+cm*rh-1,w-L-6,rh-2);
+  x.fillStyle=mut;
+  for(const[v,lab,r]of[[68,'T_dn 68',1],[85,'T_up 85',0],[167,'T_dn 167',1],[187,'T_up 187',0]]){x.fillRect(L+v*cw,top-6,1,3*rh+4);x.textAlign=r?'right':'left';x.fillText(lab,L+v*cw+(r?-3:3),top-8)}
+  x.textAlign='center';for(const v of[0,50,100,150,200,255])x.fillText(v,Math.min(w-14,L+v*cw),top+3*rh+12);x.textAlign='left';
+  x.fillText('q_idx 0 → 255  (QBER 0 → 15 %)',L,h-6);
+  if(p&&p.q!==null){const X=L+p.q*cw+cw/2;x.fillStyle=ink;x.fillRect(X-1.5,top-4,3,3*rh);x.beginPath();x.arc(X,top+cm*rh+rh/2-2,7,0,7);x.fillStyle='#fff';x.fill();x.lineWidth=2.5;x.strokeStyle=ink;x.stroke();x.fillStyle=ink;x.font='600 12px Inter,sans-serif';x.fillText(`q=${p.q} → ${NMs[p.rH.cand]}`,Math.min(w-110,X+10),h-6)}
+  if(hoverQ){const X=L+hoverQ.q*cw;x.strokeStyle=cssv('--ac');x.lineWidth=2;x.strokeRect(X-1,top+hoverQ.m*rh-1,Math.max(cw,3)+2,rh-2)}
+  cv._g={L,top,rh,cw};
+}
+function edge(id,d,lx,ly,t){return`<g class="ed" id="${id}"><path d="${d}"/><text x="${lx}" y="${ly}" text-anchor="middle">${t}</text></g>`}
+function bFsm(){
+  const P=[[80,140],[235,140],[390,140]],col=['var(--G)','var(--Y)','var(--R)'],bg=['var(--Gs)','var(--Ys)','var(--Rs)'],nm=['MODE_0','MODE_1','MODE_2'],sub=['Xanh','Vàng','Đỏ · ngắt'];
+  const tips=['MODE_0 (Xanh): QBER < 5 %, tốc độ sinh khóa cao.','MODE_1 (Vàng): 5 – 11 %, chế độ bền vững.','MODE_2 (Đỏ): QBER ≥ 11 % (giới hạn Shor-Preskill), mất dữ liệu hoặc vừa khởi động → ngắt kênh.'];
+  $('fsm').innerHTML=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mut)"/></marker><marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ac)"/></marker></defs>`+
+  edge('e01','M114 124 Q157 98 200 124',157,100,'q ≥ 85 · 2 chu kỳ')+edge('e10','M200 156 Q157 182 114 156',157,198,'q ≤ 68 · 5 chu kỳ')+
+  edge('e12','M269 124 Q312 98 355 124',312,100,'q ≥ 187 · ngay')+edge('e21','M355 156 Q312 182 269 156',312,198,'q ≤ 167 · 5 chu kỳ')+
+  edge('e02','M96 106 Q235 -6 374 106',235,40,'q ≥ 187 · ngay, hoặc mất mẫu ≥ 100 ms')+
+  `<g class="ed"><path d="M440 236 L414 172" style="stroke-dasharray:4 3"/><text x="452" y="252" text-anchor="end">khởi động / mất mẫu</text></g>`+
+  P.map(([cx,cy],j)=>`<g class="nd" id="n${j}" data-tip="${tips[j]}"><circle cx="${cx}" cy="${cy}" r="36" fill="${bg[j]}" stroke="${col[j]}"/><text x="${cx}" y="${cy-2}" text-anchor="middle" font-weight="700" font-size="13" fill="var(--ink)">${nm[j]}</text><text x="${cx}" y="${cy+15}" text-anchor="middle" font-size="12" fill="var(--ink)">${sub[j]}</text></g>`).join('')+
+  `<text x="8" y="252" font-size="12" fill="var(--mut)">Trong vùng trễ: giữ nguyên trạng thái</text>`;
+}
+function rFsm(){
+  const m=S.cH.mode;
+  for(let j=0;j<3;j++){const c=$('n'+j).querySelector('circle');c.setAttribute('stroke-width',j===m?6:2);c.style.filter=j===m?'drop-shadow(0 0 6px currentColor)':'';c.style.color=['var(--G)','var(--Y)','var(--R)'][j]}
+  document.querySelectorAll('.fsm .ed').forEach(e=>e.classList.remove('on'));
+  const r=pend?null:lastRes;
+  if(r&&r.rH.sw){const id='e'+r.rH.from+r.cH.mode,e=$(id);if(e)e.classList.add('on')}
+}
+const SYS=[
+ {id:'pc',x:10,y:96,w:150,h:96,t:['PC · Python','host.py / qkd3_sim.py','kênh Gamma-Gamma → QBER'],tip:'Máy tính sinh chuỗi QBER từ mô hình kênh Gamma-Gamma (hoặc đọc kịch bản .bin), gửi khung SAMPLE và nhận LOG để vẽ đồ thị.'},
+ {id:'uart',x:200,y:110,w:140,h:70,t:['USART2 + ISR','115200 8N1 · CRC8'],tip:'Ngắt nhận UART: tách khung theo máy trạng thái (SOF A5 → TYPE → SEQ → PAYLOAD → CRC8). Khung sai CRC bị bỏ.'},
+ {id:'fifo',x:370,y:110,w:110,h:70,t:['FIFO mẫu','ring buffer 16'],tip:'Bộ đệm vòng 16 phần tử, cấp phát tĩnh: ISR ghi head, vòng lặp chính đọc tail, không cần khóa ngắt.'},
+ {id:'tim',x:370,y:22,w:110,h:60,t:['TIM2','tick 10 ms'],tip:'TIM2 32-bit: PSC = 9999, ARR = 99 → ngắt mỗi 10 ms, đặt tick_flag cho vòng lặp chính.'},
+ {id:'q',x:510,y:110,w:120,h:70,t:['Lượng tử hóa','QBER×100 → q_idx'],tip:'q = min(255, (x·255 + 750)/1500): toàn số nguyên, khớp từng bit với Python.'},
+ {id:'lut',x:660,y:110,w:130,h:70,t:['Hysteresis_LUT','[3][256] · Flash 768 B'],tip:'Lớp 1 — trễ biên độ: cand = LUT[mode][q_idx], một phép đọc bộ nhớ, thời gian O(1).'},
+ {id:'fsm',x:660,y:206,w:130,h:70,t:['FSM + đếm K','K_XAU 2 · K_TOT 5'],tip:'Lớp 2 — trễ thời gian bất đối xứng: xấu đi 2 chu kỳ, vào ĐỎ ngay, tốt lên 5 chu kỳ và lên từng bậc.'},
+ {id:'out',x:830,y:110,w:110,h:70,t:['GPIO','PA1 · PA4 · PB0'],tip:'set_mode_out(): bật đèn Xanh (PA1), Vàng (PA4) hoặc Đỏ (PB0) trên module đèn giao thông.'},
+ {id:'led',x:960,y:96,w:92,h:96,t:['Module đèn','xanh · vàng · đỏ'],tip:'Module 3 LED có trở sẵn, nối chung GND với kit.'},
+ {id:'log',x:510,y:206,w:120,h:70,t:['Khung LOG','0x82 · 8 byte'],tip:'Mỗi tick gửi một khung LOG về PC: sample_seq, q_idx, flags, bộ đếm, lỗi, số chu kỳ CPU.'}];
+function bSys(){
+  const box=b=>`<g id="sb-${b.id}" data-tip="${b.tip}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="7"/>${b.t.map((s,j)=>`<text x="${b.x+b.w/2}" y="${b.y+24+j*17}" text-anchor="middle" class="${j?'s':''}" ${j?'':'font-weight="700"'}>${s}</text>`).join('')}</g>`;
+  $('sys').innerHTML=`<defs><marker id="ahS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mut)"/></marker></defs>
+  <g class="grp"><rect x="185" y="8" width="765" height="284" rx="10"/></g><text x="198" y="284" class="s">STM32F411 · NUCLEO-F411RE</text>
+  <path d="M160 140 H198"/><path d="M340 145 H368"/><path d="M480 145 H508"/><path d="M425 82 V108"/><path d="M630 145 H658"/><path d="M725 180 V204"/><path d="M790 241 Q815 241 860 182"/><path d="M660 241 H632"/><path d="M510 241 Q90 300 85 194"/><path d="M940 145 H958"/>
+  <text x="330" y="236" class="s">LOG → PC qua ST-LINK</text>`+SYS.map(box).join('');
+}
+function rSys(){
+  const p=pend?pend.r.ph[pend.k]:null,act=new Set();
+  if(p){act.add(p.b);if(p.b==='uart')act.add('fifo');if(p.b==='out'){act.add('led');act.add('log')}if(p.b==='fsm')act.add('lut')}
+  else if(running||lastRes){['tim','uart','fifo','q','lut','fsm','out'].forEach(()=>{})}
+  SYS.forEach(b=>$('sb-'+b.id).classList.toggle('on',act.has(b.id)));
+}
+function rTime(){
+  const cv=$('tim'),[x,w,h]=fitCanvas(cv,380),W=+$('zoom').value,L=96,R=8,n=T.qb.length,s0=Math.max(0,n-W),pw=w-L-R,px=k=>L+(k-s0)/W*pw,col=MC(),ink=cssv('--ink'),mut=cssv('--mut'),ln=cssv('--ln'),ac=cssv('--ac');
+  x.clearRect(0,0,w,h);x.font='12px Inter,sans-serif';
+  const rows=[['QBER (%)',120],['Lý tưởng',14],['Ngưỡng đơn',22],['Hysteresis',22],['cnt_worse',30],['cnt_better',40],['UART RX',22]];
+  let y=8;const Y={};
+  for(const[l,hh]of rows){Y[l]=[y,hh];x.fillStyle=mut;x.fillText(l,6,y+hh/2+4);x.fillStyle=ln;x.fillRect(L,y+hh+4,pw,1);y+=hh+10}
+  const[qy,qh]=Y['QBER (%)'],vy=v=>qy+qh-Math.min(15,v)/15*qh;
+  x.fillStyle=cssv('--acs');x.fillRect(L,vy(5),pw,vy(4)-vy(5));x.fillRect(L,vy(11),pw,vy(9.82)-vy(11));
+  for(const[v,d]of[[5,0],[11,0],[4,1],[9.82,1]]){x.strokeStyle=v>=9?col[2]:col[0];x.setLineDash(d?[5,4]:[]);x.lineWidth=1.2;x.beginPath();x.moveTo(L,vy(v));x.lineTo(L+pw,vy(v));x.stroke()}
+  x.setLineDash([]);x.fillStyle=mut;x.fillText('15',L-18,qy+8);x.fillText('0',L-12,qy+qh);x.fillText('5',L-12,vy(5)+4);x.fillText('11',L-18,vy(11)+4);
+  x.strokeStyle=ac;x.lineWidth=1.3;x.beginPath();let on=false;
+  for(let k=s0;k<n;k++){const v=T.qb[k];if(v===null){on=false;continue}const X=px(k+.5),Yv=vy(v);on?x.lineTo(X,Yv):x.moveTo(X,Yv);on=true}x.stroke();
+  const band=(arr,[yy,hh])=>{for(let k=s0;k<n;){const m=arr[k];let e=k;while(e<n&&arr[e]===m)e++;x.fillStyle=col[m];x.fillRect(px(k),yy,px(e)-px(k)+.5,hh);k=e}};
+  band(T.id,Y['Lý tưởng']);band(T.mS,Y['Ngưỡng đơn']);band(T.mH,Y['Hysteresis']);
+  const stp=(arr,[yy,hh],mx)=>{x.strokeStyle=ink;x.lineWidth=1.4;x.beginPath();for(let k=s0;k<n;k++){const Yv=yy+hh-arr[k]/mx*hh;k===s0?x.moveTo(px(k),Yv):x.lineTo(px(k),Yv);x.lineTo(px(k+1),Yv)}x.stroke();x.fillStyle=mut;x.fillText(mx,L-14,yy+9)};
+  stp(T.cw,Y['cnt_worse'],KX);stp(T.cb,Y['cnt_better'],KT);
+  const[ry,rh]=Y['UART RX'];for(let k=s0;k<n;k++){const v=T.rx[k];x.fillStyle=v===1?mut:col[2];if(v===1){if(W<=800)x.fillRect(px(k),ry+6,Math.max(1,pw/W*.6),rh-10)}else x.fillRect(px(k),ry,Math.max(2,pw/W),rh)}
+  if(W>800&&n){x.fillStyle=mut;x.globalAlpha=.35;x.fillRect(L,ry+9,px(n)-L,4);x.globalAlpha=1;for(let k=s0;k<n;k++)if(T.rx[k]!==1){x.fillStyle=col[2];x.fillRect(px(k),ry,2,rh)}}
+  x.fillStyle=mut;const st=W<=300?50:W<=1000?100:500;for(let k=Math.ceil(s0/st)*st;k<=s0+W;k+=st){x.fillRect(px(k),h-18,1,5);x.fillText((k*TC/1000).toFixed(k%100?1:0)+' s',px(k)-8,h-3)}
+  if(n){x.fillStyle=ac;x.fillRect(px(n)-1,4,2,h-22)}
+  cv._g={s0,W,L,pw};
+}
+function render(){if(TAB==='hw'){save();return}rLights();rVars();rCode();rSide();rStatus();rTables();rLut();rFsm();rSys();rTime();save()}
+
+/* ---- điều khiển ---- */
+const spd=()=>Math.max(1,Math.round(Math.pow(300,+$('spd').value/100)));
+function showSpd(){const v=spd();$('spdV').textContent=v+' bước/s'+(v>=95&&v<=105?' · thời gian thực':'')}
+let acc=0,lastT=0;
+function loop(t){
+  if(!running)return;
+  const dt=lastT?Math.min(.25,(t-lastT)/1000):0;lastT=t;acc+=dt*spd();
+  let n=Math.floor(acc);acc-=n;let stop=false;
+  while(n-->0){const v=fwd();if(!v){stop='end';break}if(level==='event'&&v===true){stop='ev';break}if(v.done&&false)break}
+  if(stop){running=false;if(stop==='end')msg('Hết kịch bản: đã chạy đủ 3000 mẫu (30 s).')}
+  render();if(running)requestAnimationFrame(loop);
+}
+function play(on){running=on??!running;lastT=0;acc=0;if(running){if(sc!=='TAY'&&S.i>=N&&!pend){reset()}requestAnimationFrame(loop)}render()}
+const msg=t=>{$('msg').textContent=t};
+$('bRun').onclick=()=>{if(TAB==='hw')return window.HW.play();play()};$('b1').onclick=()=>play();
+$('bFwd').onclick=()=>{if(TAB==='hw')return window.HW.fwd();running=false;const v=level==='event'?fwdEvent():fwd();if(!v)msg('Hết kịch bản. Nhấn ⟲ Reset để chạy lại.');render()};
+$('bBack').onclick=()=>{if(TAB==='hw')return window.HW.back();running=false;if(!back())msg('Đang ở trạng thái ban đầu, không lùi được nữa.');render()};
+$('bReset').onclick=()=>{if(TAB==='hw'){window.HW.reset();msg('Đã reset MCU: bắt đầu lại từ Reset_Handler.');return}running=false;reset();msg('Đã reset: hai bộ điều khiển về MODE_2 (ĐỎ).');render()};
+$('sc').innerHTML=SC.map(([k,t])=>`<option value="${k}">${t}</option>`).join('');
+$('sc').onchange=e=>{sc=e.target.value;running=false;reset();if(window.HW&&window.HW.E)window.HW.reset();msg(sc==='TAY'?'Chế độ tay: kéo thanh QBER trong bảng Kit. Thử để QBER quanh 5 % có nhiễu để thấy ngưỡng đơn rung.':`Đã chọn ${SC.find(s=>s[0]===sc)[1]}. Nhấn ▶ Chạy.`);render()};
+document.querySelectorAll('#lvl .btn').forEach(b=>b.onclick=()=>{level=b.dataset.l;if(level!=='phase')pend=null;setLvl();render()});
+function setLvl(){document.querySelectorAll('#lvl .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===level))}
+$('spd').oninput=()=>{TAB==='hw'?window.HW.showSpd():showSpd();save()};
+$('qin').oninput=()=>{$('qinV').textContent=(+$('qin').value).toFixed(2)+' %';rSide()};
+$('bSpike').onclick=()=>{S.spike=true;msg('Đã nạp gai nhiễu: mẫu kế tiếp có QBER = 13,5 %.');rSide()};
+$('bCrc').onclick=()=>{S.crcBad=true;msg('Khung kế tiếp sẽ bị đổi 1 byte → CRC8 sai.');rSide()};
+$('unplug').onchange=()=>{msg($('unplug').checked?'Đã rút cáp UART: sau 100 ms không có mẫu, cả hai bộ về ĐỎ.':'Đã cắm lại cáp: mẫu tới bình thường; về VÀNG cần 5 chu kỳ liên tiếp q ≤ 167.');rSide()};
+$('zoom').oninput=()=>{$('zoomV').textContent=(+$('zoom').value*TC/1000).toFixed(1)+' s';rTime();save()};
+$('tim').onclick=e=>{const g=$('tim')._g;if(!g)return;const r=$('tim').getBoundingClientRect(),k=Math.floor(g.s0+(e.clientX-r.left-g.L)/g.pw*g.W);if(k>=0&&k<S.i){running=false;pend=null;while(S.i>k+1)back();msg(`Đã quay lại chu kỳ ${k+1} (t = ${((k+1)*TC/1000).toFixed(2)} s).`);render()}};
+$('tim').onmousemove=e=>{const g=$('tim')._g;if(!g)return;const r=$('tim').getBoundingClientRect(),k=Math.floor(g.s0+(e.clientX-r.left-g.L)/g.pw*g.W);if(k>=0&&k<T.qb.length)hov(`Chu kỳ ${k+1} · t = ${(k*TC/1000).toFixed(2)} s · QBER ${T.qb[k]===null?'— (mất mẫu)':T.qb[k].toFixed(2)+' %'} · q_idx ${T.q[k]??'—'} · ngưỡng đơn ${NMs[T.mS[k]]} · hysteresis ${NMs[T.mH[k]]} · cnt_worse ${T.cw[k]} · cnt_better ${T.cb[k]}. Nhấp để quay lại đây.`)};
+$('lut').onmousemove=e=>{const g=$('lut')._g;if(!g)return;const r=$('lut').getBoundingClientRect(),q=Math.floor((e.clientX-r.left-g.L)/g.cw),m=Math.floor((e.clientY-r.top-g.top)/g.rh);if(q>=0&&q<256&&m>=0&&m<3){hoverQ={q,m};const t=LUT[m][q];hov(`Hysteresis_LUT[${m}][${q}] = ${t} (${NM[t]}). q_idx ${q} ≈ ${(q*15/255).toFixed(2)} % QBER. Đang ở ${NM[m]}: ${t===m?'giữ nguyên':t>m?'kênh xấu đi → chuyển xuống '+NM[t]+(t===2?' ngay':' sau 2 chu kỳ'):'kênh tốt lên → lên '+NM[t]+' sau 5 chu kỳ'}. Ngưỡng đơn: Single_LUT[${q}] = ${NM[SGL[q]]}.`);rLut()}};
+$('lut').onmouseleave=()=>{hoverQ=null;rLut()};
+const hov=t=>{$('hov').textContent=t};
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tip]');if(el)hov(el.dataset.tip)});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>{x.setAttribute('aria-selected',x===b);$(x.dataset.t).hidden=x!==b})});
+document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='range')return;if(e.key===' '){e.preventDefault();play()}else if(e.key==='ArrowRight'&&e.target.type!=='range'){$('bFwd').click()}else if(e.key==='ArrowLeft'&&e.target.type!=='range'){$('bBack').click()}});
+/* bảng: cỡ chữ, ẩn/hiện */
+const PN=[...document.querySelectorAll('main>.pn')];
+let UI={hid:[],fs:{}};
+try{UI=Object.assign(UI,JSON.parse(localStorage.getItem('qkd3ui')||'{}'))}catch(e){}
+function save(){try{localStorage.setItem('qkd3ui',JSON.stringify({...UI,sc,level,tab:TAB,spd:+$('spd').value,zoom:+$('zoom').value}))}catch(e){}}
+function applyUI(){PN.forEach(p=>{p.classList.toggle('hide',UI.hid.includes(p.id));p.style.fontSize=(UI.fs[p.id]||100)+'%';const cb=$('cb-'+p.id);if(cb)cb.checked=!UI.hid.includes(p.id)})}
+$('pop').innerHTML='<b style="font-size:13px;color:var(--mut)">Hiện các bảng</b>'+PN.map(p=>`<label><input type="checkbox" id="cb-${p.id}">${p.querySelector('h2').firstChild.textContent.trim()}</label>`).join('');
+PN.forEach(p=>{
+  $('cb-'+p.id).onchange=e=>{UI.hid=UI.hid.filter(x=>x!==p.id);if(!e.target.checked)UI.hid.push(p.id);applyUI();save();render()};
+  p.querySelector('[data-x]').onclick=()=>{UI.hid.push(p.id);applyUI();save();msg('Đã ẩn bảng. Bật lại trong ⚙ Giao diện.')};
+  p.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{const v=(UI.fs[p.id]||100)+(b.dataset.f==='+'?10:-10);UI.fs[p.id]=Math.max(70,Math.min(160,v));applyUI();save();render()});
+});
+if(UI.sc&&SC.some(s=>s[0]===UI.sc))sc=UI.sc;if(UI.level)level=UI.level;if(UI.spd!=null)$('spd').value=UI.spd;if(UI.zoom)$('zoom').value=UI.zoom;
+$('sc').value=sc;setLvl();showSpd();$('zoomV').textContent=(+$('zoom').value*TC/1000).toFixed(1)+' s';applyUI();
+bFsm();bSys();reset();
+const ro=new ResizeObserver(()=>{if(TAB==='alg'){rLut();rTime()}else window.HW.render()});ro.observe($('lut'));ro.observe($('tim'));
+new MutationObserver(()=>TAB==='hw'?window.HW.render():render()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+/* mở ở trạng thái đang dùng: chạy sẵn tới đoạn đầu kịch bản */
+function setTab(t,st){TAB=t;document.querySelectorAll('#tabSw .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===t));$('main').hidden=t!=='alg';$('hwm').hidden=t!=='hw';$('lvl').hidden=t!=='alg';$('lvlH').hidden=t!=='hw';
+  if(t==='hw'){running=false;window.HW.open(st);msg('Tab Phần cứng: bộ giả lập đang chạy mã máy thật của firmware (qkd3.elf) trên lõi Cortex-M4. Chọn mức Lệnh / Ngắt / Tick 10 ms / Đổi đèn rồi nhấn ⏭ Tới.')}else{window.HW&&window.HW.stop();$('nxH').textContent='MẪU KẾ TIẾP';showSpd();msg('Tab Thuật toán.');render()}save()}
+document.querySelectorAll('#tabSw .btn').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+const boot=d=>{if(d&&d.sc&&SC.some(s=>s[0]===d.sc)){sc=d.sc;$('sc').value=sc}const k=d&&Number.isFinite(d.i)?d.i:(sc==='TAY'?0:sc==='S4_xau_roi_hoi'?760:420);if(sc!=='TAY')for(let j=0;j<k&&j<N;j++)commit(compute());const t=d&&d.tab||UI.tab||'alg';setTab(t==='hw'?'hw':'alg',d&&d.tab==='hw'?{hs:d.hs}:null)};
+window.claude?.hot?.snapshot?.(()=>({sc,i:sc==='TAY'?0:S.i,tab:TAB,hs:window.HW?window.HW.hs:0}));
+addEventListener('load',()=>{window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??null)});
+window.__qkd={compute,commit,reset,setSc:k=>{sc=k},S:()=>S,DATA,LUT,SGL,get sc(){return sc},msg,hov:t=>hov(t),cssv,fitCanvas,MC,setTab};
+}
+</script>
+<script src="hw.js"></script>
+</body>
+</html>
