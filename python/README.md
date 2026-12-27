@@ -17,7 +17,7 @@ python/
 Các file dữ liệu dùng chung được đọc/ghi tự động ở thư mục anh em `../ket_qua/`:
 - `../ket_qua/lut3.h`, `../ket_qua/nguong_chot.json`: bảng tra và ngưỡng chốt (`T_up = [85, 187]`, `T_dn = [68, 167]`, `K_xau = 2`, `K_tot = 5`, `Tc = 10 ms`).
 - `../ket_qua/kich_ban/S1_on_dinh.bin` .. `S7_mat_tin_hieu.bin` & `kich_ban.json`: 7 kịch bản chuẩn (3000 mẫu `uint16 LE` QBER×100 mỗi kịch bản).
-- `../ket_qua/log/` và `../ket_qua/do_thi_kit/`: log từng lượt chạy và ảnh đồ thị khi chạy chế độ `--demo`/`--do-thi`.
+- `../ket_qua/log/` và `../ket_qua/do_thi_kit/`: log từng lượt chạy; ảnh đồ thị tự lưu mỗi khi chạy với kit (`--cong`).
 
 ## 2. Cài đặt môi trường
 
@@ -98,6 +98,9 @@ cd python
 # Chạy demo quan sát đèn + đồ thị trực tiếp (100 ms/mẫu, 300 mẫu ~ 30 s/lượt)
 python host.py --cong COM7 --tat-ca --demo
 
+# Chạy chậm nhất để nhìn đèn đổi màu (250 ms/mẫu, 150 mẫu ~ 38 s/lượt)
+python host.py --cong COM7 --tat-ca --cham
+
 # Chạy đầy đủ 7 kịch bản ở tốc độ chuẩn 10 ms/mẫu để lấy số liệu
 python host.py --cong COM7 --tat-ca
 
@@ -132,7 +135,7 @@ python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi crc=0.01
 cd python
 python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi dut=1500:40
 ```
-*(Bỏ liên tiếp 40 khung từ mẫu 1500, tương đương mất kết nối 400 ms `>= 100 ms`.)*
+*(Bỏ liên tiếp 40 khung từ mẫu 1500. MCU thiếu mẫu khoảng 14 chu kỳ, tức 140 ms, vượt hạn 100 ms.)*
 
 **Tiêu chí đạt:**
 - Cột `hold > 0` và `failsafe > 0` (MCU tự chuyển về `MODE_2` Đỏ an toàn khi quá hạn `100 ms`, rồi tự phục hồi khi có mẫu trở lại).

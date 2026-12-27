@@ -7,17 +7,18 @@ Hai che do ket noi (cung mot code giao thuc va phan tich):
   --cong COM5           kit that qua UART 115200 (can: pip install pyserial)
 
 Vi du:
-  python host.py --virtual ../firmware/pc_test/virtual_mcu --kich-ban ../ket_qua/kich_ban/S3_quanh_5.bin
+  python host.py --virtual ../firmware/pc_test/virtual_mcu --kich-ban ../ket_qua/kich_ban/S2_quanh_5.bin
   python host.py --cong COM5 --tat-ca
   python host.py --cong COM5 --kich-ban ../ket_qua/kich_ban/S5_dot_bien.bin --cham   (250 ms/mau, de nhin den)
   python host.py --cong COM5 --tat-ca --demo        (cham 10 lan, 1/10 mau, ve do thi truc tiep)
   python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi crc=0.01,mat=0.01,rac=0.005
-  python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi dut=1500:40   (rut cap 400 ms)
+  python host.py --virtual ../firmware/pc_test/virtual_mcu --tat-ca --loi dut=1500:40   (rut cap: mat 40 khung)
 
 Moi lan chay ca hai bo dieu khien (SINGLE, HYST) tren CUNG file kich ban,
 ghi log CSV, ghep theo sample_seq va tinh ty le giam.
 """
 import argparse, csv, queue, struct, subprocess, sys, tempfile, time
+from collections import deque
 from pathlib import Path
 import numpy as np
 
@@ -260,34 +261,44 @@ def chay_serial(cong, mau, ctrl, chu_ky, loi, baud=115200, hien=None):
     s.write(khung(T_RESET, 1)); cho_ack(T_RESET)
     khung_nhan.clear()
     n = len(mau)
-    da_gui = da_dung = 0                                     # so mau da gui / MCU da lay ra khoi FIFO
-    t_dung = time.time()
+    da_gui, t_dung = 0, time.time()
+    dang_cho = deque()                                       # seq cac khung nguyen ven da ghi ra cong, MCU chua dung
     def gui():
         nonlocal da_gui
-        s.write(loi.ap(khung(T_SAMPLE, da_gui, struct.pack("<H", int(mau[da_gui]))), da_gui))
+        f = loi.ap(khung(T_SAMPLE, da_gui, struct.pack("<H", int(mau[da_gui]))), da_gui)
+        s.write(f)
+        if len(f) >= 7 and crc8(f[-6:-1]) == f[-1]:          # khung co y bo hoac lam hong thi khong cho
+            dang_cho.append(da_gui)
         da_gui += 1
-    while da_gui < min(D_TIN_DUNG, n):
-        gui()
-    xong, han = False, time.time() + 2 * n * chu_ky / 1000 + 5
-    while not xong and time.time() < han:
-        for (ty, seq, p) in doc(0.0):
-            if ty != T_LOG:
-                continue
-            if hien:
-                hien(seq, p)
-            muc = p[5] >> 4                                  # muc FIFO MCU bao ve
-            r = giai_log(seq, p)
-            if r["sample_seq"] >= 0:
-                da_dung, t_dung = r["sample_seq"] + 1, time.time()
-            elif time.time() - t_dung > 1.0:                 # mau dang cho bi mat het: tinh lai tu dau
-                da_dung, t_dung = da_gui, time.time()
-            if da_gui >= n and muc == 0 and da_dung >= n:    # da gui het va MCU da dung het
-                xong = True; break
-            for _ in range(so_can_gui(muc)):
-                if da_gui < n and da_gui - da_dung < CHO_TOI_DA:   # khong gui don lam tran FIFO 16 mau
-                    gui()
-    s.write(khung(T_STOP, 2)); time.sleep(0.1); list(doc(0.2))
-    s.close()
+    try:
+        while da_gui < min(D_TIN_DUNG, n):
+            gui()
+        xong, han = False, time.time() + 2 * n * chu_ky / 1000 + 5
+        while not xong and time.time() < han:
+            for (ty, seq, p) in doc(0.0):
+                if ty != T_LOG:
+                    continue
+                if hien:
+                    hien(seq, p)
+                muc = p[5] >> 4                              # muc FIFO MCU bao ve
+                sseq = giai_log(seq, p)["sample_seq"]
+                if sseq >= 0:
+                    t_dung = time.time()
+                    while dang_cho and dang_cho[0] <= sseq:
+                        dang_cho.popleft()
+                elif time.time() - t_dung > 1.0:             # mau dang cho bi mat het: tinh lai tu dau
+                    dang_cho.clear(); t_dung = time.time()
+                if da_gui >= n and muc == 0 and not dang_cho:   # da gui het va MCU da dung het
+                    xong = True; break
+                for _ in range(so_can_gui(muc)):
+                    if da_gui < n and len(dang_cho) < CHO_TOI_DA:   # khong gui don lam tran FIFO 16 mau
+                        gui()
+    finally:                                                 # ca khi bam Ctrl+C: cho kit dung han, nut B1 dung lai duoc
+        try:
+            s.write(khung(T_STOP, 2)); time.sleep(0.1); list(doc(0.2))
+        except serial.SerialException:                       # cap da bi rut that
+            pass
+        s.close()
     return khung_nhan
 
 # ---------------- phan tich ----------------
@@ -433,4 +444,7 @@ def main():
             do_thi.p.join()
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("\nDa dung theo yeu cau (Ctrl+C).")

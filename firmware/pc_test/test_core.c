@@ -1,5 +1,5 @@
 /* test_core.c - Kiem thu firmware tren PC (gcc), truoc khi nap kit.
- *   1. Golden: 9 kich ban x 2 bo dieu khien, so voi Python tung mau.
+ *   1. Golden: 7 kich ban x 2 bo dieu khien, so voi Python tung mau.
  *   2. LUT: dung quy tac (xau di nhay thang, tot len 1 bac, vung tre).
  *   3. Loi UART: CRC sai, mat SEQ, mat mau -> giu, qua han -> MODE_2 (do),
  *      rac giua dong, FIFO tran, lenh CONFIG sai.

@@ -16,7 +16,7 @@ Black Pill: chọn chip STM32F411CEUx, HSE 25 MHz → 100 MHz, dùng **USART1** 
 
 ## 3. Thêm mã nguồn
 Chép vào `Core/Src`: `qkd_core.c`, `qkd_proto.c`, `qkd_app.c`, `app_stm32.c`
-Chép vào `Core/Inc`: `qkd_core.h`, `qkd_proto.h`, `qkd_app.h`, `lut5.h`, `board.h`
+Chép vào `Core/Inc`: `qkd_core.h`, `qkd_proto.h`, `qkd_app.h`, `lut3.h`, `board.h`
 
 Sửa `main.c` (chỉ sửa trong các khối USER CODE):
 ```c
@@ -38,7 +38,7 @@ while (1)
 
 ## 4. Build, nạp, kiểm tra
 1. Build (Ctrl+B). Ghi lại dòng `text data bss` trong cửa sổ Console. Flash = text + data, RAM = data + bss.
-2. Run (F11) để nạp qua ST-LINK. LED MODE_4 sáng (chế độ an toàn, chờ lệnh RESET).
+2. Run (F11) để nạp qua ST-LINK. Đèn đỏ sáng (chế độ an toàn, chờ lệnh RESET).
 3. Mở Device Manager, tìm `STMicroelectronics STLink Virtual COM Port (COMx)`.
 4. Trên PC:
 ```
@@ -46,7 +46,7 @@ pip install pyserial numpy
 python host.py --cong COMx --kich-ban ../ket_qua/kich_ban/S1_on_dinh.bin
 python host.py --cong COMx --tat-ca
 python host.py --cong COMx --tat-ca --loi crc=0.01,mat=0.01,rac=0.005
-python host.py --cong COMx --kich-ban ../ket_qua/kich_ban/S7_dot_bien.bin --loi dut=1500:40
+python host.py --cong COMx --kich-ban ../ket_qua/kich_ban/S5_dot_bien.bin --loi dut=1500:40
 ```
 5. Cột `sai_golden` phải bằng **0**: kit cho kết quả giống hệt mô phỏng Python.
 6. Thời gian quyết định nằm ở cột `cycles` trong log. Số µs = cycles / 100. Nếu có máy hiện sóng, đo thêm độ rộng xung trên PA5 (gồm cả phần đóng gói log).

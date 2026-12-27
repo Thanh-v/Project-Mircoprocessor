@@ -27,7 +27,7 @@ Dự án được tách rõ thành 2 phần mã nguồn độc lập ở thư m�
 ├── firmware/           # Toàn bộ mã nguồn C/Arduino/STM32 và bộ kiểm thử trên PC
 │   ├── README.md       # Hướng dẫn biên dịch, nạp kit và kiểm thử firmware
 │   ├── core/           # Lõi C dùng chung (lut3.h, qkd_core, qkd_proto, qkd_app)
-│   ├── qkd3_arduino/   # Sketch STM32duino cho NUCLEO-F411RE (nút B1, LED, OLED, UART PC)
+│   ├── qkd3_arduino/   # Sketch STM32duino cho NUCLEO-F411RE (nút B1, LED, UART PC)
 │   ├── stm32/          # Lớp HAL cho STM32CubeIDE + sơ đồ chân (board.h)
 │   └── pc_test/        # Kiểm thử trên PC: test_core.c và virtual_mcu.c
 ├── python/             # Toàn bộ mã nguồn Python (mô phỏng kênh, sinh LUT, host PC)
@@ -79,3 +79,34 @@ Kết quả đạt chuẩn: `test_core` báo **`45 dat, 0 truot`** và `host.py`
 # Nạp firmware rồi chạy đủ 7 kịch bản lấy số liệu
 .\nap_va_chay.ps1 -Chay day-du -Cong COM7
 ```
+
+## 6. Kết quả đo trên kit (27/12/2026)
+
+Mỗi kịch bản gồm 3000 mẫu, 10 ms/mẫu, chạy ngưỡng đơn rồi hysteresis trên cùng dữ liệu, bỏ 1 s khởi động. Cả 42 000 mẫu đều trùng với Python, không có lỗi truyền.
+
+| Kịch bản | Số lần chuyển (ngưỡng đơn → hysteresis) | Giảm | Chuyển không cần thiết, lần/phút | Giảm |
+| :--- | ---: | ---: | ---: | ---: |
+| S1 Ổn định 1 % | 0 → 0 | – | 0 → 0 | – |
+| S2 Quanh 5 % | 1359 → 2 | 99,9 % | 2795 → 2 | 99,9 % |
+| S3 Quanh 11 % | 1338 → 8 | 99,4 % | 2757 → 8 | 99,7 % |
+| S4 Xấu rồi hồi | 668 → 64 | 90,4 % | 1293 → 87 | 93,3 % |
+| S5 Đột biến | 386 → 68 | 82,4 % | 666 → 91 | 86,3 % |
+| S6 Nhiễu mạnh | 1102 → 175 | 84,1 % | 2067 → 134 | 93,5 % |
+| S7 Mất tín hiệu | 108 → 3 | 97,2 % | 128 → 0 | 100 % |
+
+*Chuyển không cần thiết: lần chuyển bị đảo về chế độ cũ trong vòng 10 chu kỳ (100 ms).*
+
+| Yêu cầu của đề | Kết quả |
+| :--- | :--- |
+| Chu kỳ điều khiển 10–100 ms | 10 ms |
+| Tính quyết định ≤ 5 ms/lần | Lớn nhất 5,61 µs (561 chu kỳ ở 100 MHz) |
+| Bảng LUT ≤ 32 KB Flash | 1 024 byte (768 + 256) |
+| RAM khi chạy ≤ 8 KB | 2 800 byte biến tĩnh; tối đa khoảng 3,94 KB khi cộng ngăn xếp xấu nhất (phân tích tĩnh) |
+| Giảm ≥ 50 % số chuyển không cần thiết | Giảm 86,3–100 % |
+| Thời gian đáp ứng | Kênh xấu đi: 10–20 ms. Kênh tốt lên: đỏ → vàng 40 ms, về xanh 140–220 ms |
+
+- Toàn bộ firmware chiếm 43 088 byte Flash, trong đó 21 000 byte là 7 kịch bản chứa sẵn cho nút B1.
+- Log quyết định từng chu kỳ (14 file): `ket_qua/log/`. Đồ thị 7 kịch bản: `ket_qua/do_thi_kit/`.
+- Số liệu đo trên bản Arduino (`firmware/qkd3_arduino`, UART dùng ngắt). Bản CubeIDE (`firmware/stm32`, UART dùng DMA) biên dịch được nhưng chưa chạy trên kit.
+
+![S3: QBER dao động quanh 11 %](ket_qua/do_thi_kit/S3_quanh_11.png)
