@@ -58,6 +58,6 @@ switch ($Chay) {
         Write-Host "  LD2 tat = nguong don, LD2 sang = hysteresis"
         Write-Host "  Ket qua: Serial Monitor 115200, hoac man OLED neu co"
     }
-    "demo"   { Set-Location (Join-Path $goc "python"); python host.py --cong $Cong --tat-ca --demo }
-    "day-du" { Set-Location (Join-Path $goc "python"); python host.py --cong $Cong --tat-ca }
+    "demo"   { Push-Location (Join-Path $goc "python"); try { python host.py --cong $Cong --tat-ca --demo } finally { Pop-Location } }
+    "day-du" { Push-Location (Join-Path $goc "python"); try { python host.py --cong $Cong --tat-ca } finally { Pop-Location } }
 }

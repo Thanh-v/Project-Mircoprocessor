@@ -6,7 +6,7 @@
  *
  * PC -> MCU
  *   0x01 SAMPLE  2 B : qber_x100 u16 (0..10000 = 0..100 %)
- *   0x02 CONFIG  2 B : ctrl u8 (0 SINGLE, 1 HYST), period_ms u8 (10..100)
+ *   0x02 CONFIG  2 B : ctrl u8 (0 SINGLE, 1 HYST), period_ms u8 (10..250)
  *   0x03 RESET   0 B : xoa FIFO, thong ke, ve MODE_2 do, bat dau chay
  *   0x04 STATS   0 B : xin bang thong ke
  *   0x05 STOP    0 B : dung tick (het kich ban)

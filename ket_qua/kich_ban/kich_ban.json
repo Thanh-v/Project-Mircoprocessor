@@ -36,7 +36,7 @@
     "sha256": "6a624bfa6646597fbb19f6df984d389d4f090cb22c0e3c23a6fc63eeb7fa117c"
   },
   "S7_mat_tin_hieu": {
-    "mo_ta": "Mat tin hieu 150 ms giua chung",
+    "mo_ta": "Mat tin hieu 1,5 s giua chung",
     "so_mau": 3000,
     "seed": 2026,
     "sha256": "ec3a1686f124702d8746a79b88ed1ddec6d9d85cf27fa4ad974a7d8b491fa6b7"

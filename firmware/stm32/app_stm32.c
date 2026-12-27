@@ -79,27 +79,22 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *h)
 }
 
 /* ---------------- Cac ham cong cho qkd_app ---------------- */
-/* 3 LED: [0]=Xanh [1]=Vang [2]=Do.
- * MODE_0 xanh sang | MODE_1 xanh nhay cham (500 ms) | MODE_2 xanh nhay nhanh (125 ms)
- * MODE_3 vang | MODE_4 do */
+/* 3 LED, sang lien tuc: [0]=Xanh MODE_0 (<5 %), [1]=Vang MODE_1 (5-11 %), [2]=Do MODE_2 (>=11 %) */
 static GPIO_TypeDef *const led_port[3] = LED_PORTS;
 static const uint16_t      led_pin[3]  = LED_PINS;
-static volatile uint8_t    cur_mode = 4u;
+static volatile uint8_t    cur_mode = QKD_MODE_ABORT;
 
 static void led_set(uint8_t i, uint8_t on)
 {
     HAL_GPIO_WritePin(led_port[i], led_pin[i], on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
-static void led_update(void)                     /* goi moi vong lap chinh */
+static void led_update(void)
 {
-    uint8_t m = cur_mode, g = 0;
-    if (m == 0u)      g = 1u;
-    else if (m == 1u) g = (uint8_t)((HAL_GetTick() / 500u) & 1u);
-    else if (m == 2u) g = (uint8_t)((HAL_GetTick() / 125u) & 1u);
-    led_set(0, g);
-    led_set(1, m == 3u);
-    led_set(2, m >= 4u);
+    uint8_t m = cur_mode;
+    led_set(0, m == 0u);
+    led_set(1, m == 1u);
+    led_set(2, m >= QKD_MODE_ABORT);
 }
 
 static void port_mode(uint8_t m)
@@ -126,7 +121,7 @@ void app_stm32_init(void)
     DWT->CYCCNT = 0;
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
 
-    qkd_app_init(&app, &PORT);                         /* MODE_4, cho lenh RESET */
+    qkd_app_init(&app, &PORT);                         /* do, cho lenh RESET */
     rx_rd = 0;
     HAL_UART_Receive_DMA(&QKD_UART, rx_dma, RX_N);
     HAL_TIM_Base_Start_IT(&QKD_TIM);

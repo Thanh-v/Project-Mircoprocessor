@@ -33,7 +33,7 @@ MU = 0.5                    # so photon trung binh moi xung
 TAU_C_MS = 2.0              # thoi gian tuong quan nhieu loan (ms)
 M_CON = 10                  # so mau con trong 1 chu ky (1 ms/mau): QBER do tren ca cua so 10 ms
 RHO = float(np.exp(-1.0 / TAU_C_MS))   # tuong quan giua 2 mau con lien tiep
-NHIEU_YEU = (11.0, 10.0)    # alpha, beta - nhieu loan yeu (SI ~ 0.19)
+NHIEU_YEU = (11.0, 10.0)    # alpha, beta - nhieu loan yeu (SI ~ 0.20)
 NHIEU_VUA = (4.0, 2.0)      # alpha, beta - nhieu loan vua (SI ~ 0.88)
 W_F = 10                    # cua so "chuyen khong can thiet" (chu ky) = 100 ms
 W_LT = 25                   # cua so trung binh de tinh che do ly tuong
@@ -237,7 +237,7 @@ def ho_so(ten, n=N_MAU):
         return np.full(n, 3.5), NHIEU_VUA, "Nhieu loan vua (SI ~ 0.9), QBER 3.5 %"
     if ten == "S7_mat_tin_hieu":
         q = np.where((t >= n * .4) & (t < n * .45), 50.0, 3.0)
-        return q, NHIEU_YEU, "Mat tin hieu 150 ms giua chung"
+        return q, NHIEU_YEU, "Mat tin hieu 1,5 s giua chung"
     raise ValueError(ten)
 
 KICH_BAN = ["S1_on_dinh", "S2_quanh_5", "S3_quanh_11", "S4_xau_roi_hoi",

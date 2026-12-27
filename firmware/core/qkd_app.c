@@ -60,7 +60,7 @@ static void on_frame(qkd_app_t *a)
         break;
     case QKD_T_CONFIG: {
         uint8_t ctrl = pl[0], per = pl[1];
-        if (ctrl > QKD_CTRL_HYST || per < 10u || per > 100u) { ack(a, QKD_T_CONFIG, seq, 1); break; }
+        if (ctrl > QKD_CTRL_HYST || per < 10u || per > 250u) { ack(a, QKD_T_CONFIG, seq, 1); break; }
         a->core.ctrl = ctrl;
         a->core.period_ms = per;
         a->port->set_period(per);
